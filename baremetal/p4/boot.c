@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* Keven Crick. Zero-SDK ESP32-P4 (RV32IMAFC) boot sequence:
  *   1. Disarm TIMG0/TIMG1 MWDT, LP_WDT (RWDT), and SWD (Super Watchdog).
- *   2. Put HP CPU on the 40 MHz crystal and enable LP_I2C_ANA_MST on XTAL
+ *   2. Put HP CPU on the 40 MHz crystal and enable LP_I2C_ANA_MST, at 160 MHz from a PLL
  *      (allowlisted blocks only: CPLL 0x67, SAR_ADC 0x69, BIAS 0x6A, DIG_REG 0x6D).
  *   3. Configure HP/LP regulator bias and internal DCDC per factory eFuse values, then start and
  *      calibrate CPLL (360 MHz universal across rev0..rev3+, or 400 MHz when CPU_MHZ == 400).
@@ -115,11 +115,15 @@ static u32 disarm_watchdogs(void)
 
 void p4_i2c_ana_init(void)
 {
-    /* Enable LP_I2C_ANA_MST clock and release reset (lpperi_reg.h:97,233, regi2c_ctrl_ll.h:26-66).
-     * Keep master clock on XTAL (SEL_160M=0) while calibrating CPLL; switch to 160 MHz once locked. */
+    /* Clock on, then a reset (lpperi_reg.h:97,233, regi2c_ctrl_ll.h:26-52). It frees a master that hangs. */
     REG(P4_LPPERI_CLK_EN)   |= P4_BIT(27);
+    REG(P4_LPPERI_RESET_EN) |= P4_BIT(26);
     REG(P4_LPPERI_RESET_EN) &= ~P4_BIT(26);
-    REG(P4_I2C_ANA_CLK160M) &= ~P4_BIT(0);
+    p4_fence();
+
+    /* 160 MHz before the first transfer, as in ESP-IDF (bootloader_esp32p4.c:92-93, regi2c_ctrl_ll.h:63-66). From the
+     * crystal, transfers hung on a real ESP32-C6. This bit belongs to the master itself, so it comes after the reset. */
+    REG(P4_I2C_ANA_CLK160M) |= P4_BIT(0);
     p4_fence();
 }
 
@@ -323,8 +327,6 @@ static void clock_setup_cpll(void)
     bus_update();
 
     clock_source(1u); /* SOC_CPU_CLK_SRC_CPLL */
-    REG(P4_I2C_ANA_CLK160M) |= P4_BIT(0); /* CLK_I2C_MST_SEL_160M (regi2c_ctrl_ll.h:63-66) */
-    p4_fence();
 }
 #endif
 
