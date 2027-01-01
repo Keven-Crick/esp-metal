@@ -66,6 +66,32 @@ An SDK program falls into the same trap: a full packet of 64 bytes makes the nex
 
 Each figure is from three captures of 5 s that agree within 0.1%. Every frame was checked. The rest of the program was the same.
 
+### Is 63 bytes ever slower?
+
+**Only by the missing byte, 1.6%, on connections where full packets were never a problem.** There the PC takes the same number of packets either way. Two more boards sent the same data with both sizes, in turns, from RAM, and the PC checked every byte:
+
+| Board and connection | 64 bytes per packet | 63 bytes per packet |
+|---|---:|---:|
+| XIAO ESP32-S3, AMD 500 series controller (setup A, raw samples from the table above) | 259 KB/s | 829 KB/s |
+| ESP32-C3 at 160 MHz, straight on an AMD Matisse controller | 1,024 KB/s | 1,008 KB/s |
+| XIAO ESP32-C5 at 240 MHz, behind the USB hub of setup B, while the hub was free | 891 KB/s | 876 KB/s |
+| The same board, while another one on the hub was probably sending | 609 KB/s | 612 KB/s |
+
+**So use 63 bytes, unless you know the PC.** It costs 1.6% at most, and on setup A it saves two thirds of the time.
+
+* **C3:** three runs of 2 MB with each size, which agree within 0.1%. The PC took 16 packets per millisecond in both cases.
+* **C5:** the rate jumped between a few levels by itself, with both sizes. So short runs of 64,512 bytes took turns, and only neighbours were compared. In the 13 pairs with a free hub, the PC took 13.92 and 13.91 packets per millisecond, a ratio of 1.002 +- 0.010.
+* **Loading a packet** takes the C3 4.9 us and the C5 6.5 us, from "the port is free" to "the packet is complete". On setup A that would be in time after a packet of 63 bytes and too late after a full one, which leaves 3.4 us.
+* **How late is too late?** Another program on a XIAO ESP32-S3 loaded its packets of 63 bytes late on purpose, on the same kind of controller as setup A. Up to 9.1 us cost nothing. At 10.1 us single packets were late, and at 12.1 us it was as slow as with full packets.
+
+```bash
+make -C baremetal CHIP=c3 TARGET=ram APP=starter MAIN=../bench/firmware/usb_packet_size_main.c OUT=/tmp/usb
+python3 -B bench/run_image.py BOARD.json /tmp/usb/ebm_c3_starter_ram.bin --out /tmp/usb/run --name c3 --stream --timeout 180
+python3 -B bench/usb_packet_size.py /tmp/usb/run/c3.ram.raw
+```
+
+For the C5 it is `CHIP=c5 APP=bringup`, and for the S3 `CHIP=s3 APP=starter`. The first lines of the program say how to build it for short runs.
+
 ### Where the time goes
 
 Milliseconds for 2,048 samples, one frame of each test signal, on setup A:
@@ -97,7 +123,7 @@ The chip records the ADC samples at the start of each run and then sends them re
 
 ### Limits
 
-* **The rate depends on what the board is connected to.** Only these two setups have been measured, both under Linux.
+* **The rate depends on what the board is connected to.** Lossless capture has only been measured on these two setups, and packet sizes on [two more connections](#is-63-bytes-ever-slower). All of them ran Linux.
 * **Sending blocks the CPU,** because it waits for the port. Fill the next block by DMA or on the other core.
 * **Checking compressed data is slower than sending it.** `ebm_stream.py` decodes about 600,000 compressed samples per second on the PC of setup A, and about 3 million raw ones. Record first, then check.
 * **The best frame size for compressed data depends on the setup.** On A it was 512 samples. Encoding 1,024 takes longer than the 60 us between two packets, and on ADC data the rate fell from 1,631,000 to between 1,030,000 and 1,043,000 samples per second. On B it was the other way round: 2,632,000 with 1,024 samples against 2,075,000 with 512. Try both.

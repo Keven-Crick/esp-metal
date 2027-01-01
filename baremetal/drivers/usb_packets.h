@@ -7,7 +7,8 @@
  *   - put() needs 21 us to load a packet and is late every time.
  *   - After a full packet the host asks again within 3.4 us, because 64 bytes do not end its transfer. Loading
  *     them takes 3.9 us, so that is late as well.
- *   - Otherwise it asks every 60 us. A packet of 63 bytes leaves 12 us of that to load the next one. A caller
+ *   - Otherwise it asks every 60 us, and after a packet of 63 bytes about 12 us of that are left. Loading the next
+ *     one may take 9 us. At 10 us single packets are late, and at 12 us it is as slow as with 64 bytes. A caller
  *     that takes longer than 60 us between two writes misses a request.
  * Behind a USB hub on another PC, requests never stopped for long and the packet size made no difference. */
 #ifndef EBM_USB_PACKETS_H
