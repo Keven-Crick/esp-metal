@@ -7,7 +7,7 @@
 
 Stops at the first wrong or missing byte. A KB is 1,000 bytes. "PC" is the rate by the clock of the PC, from NAME.ram.times.
 Of many short runs it compares each of 64 bytes with its neighbour of 63, once for all pairs and once for those in which the PC took
-more than 12.5 packets per millisecond in both. With less, something else was using the connection.
+more than 12.5 packets per millisecond in both. They are picked by this rate alone. What else was using the connection is not recorded.
 """
 import bisect
 import re
@@ -54,14 +54,14 @@ def runs(raw, times):
 def pairs(found):
     rounds = [sorted((r for r in found if r["round"] == n and r["way"] < 2), key=lambda r: r["way"]) for n in range(found[-1]["round"] + 1)]
     rate = [[r["kb"] / r["size"] for r in pair] for pair in rounds]  # packets per ms
-    for name, some in (("all pairs", rate), ("only this board", [p for p in rate if min(p) > 12.5])):
+    for name, some in (("all pairs", rate), ("more than 12.5 packets per ms in both", [p for p in rate if min(p) > 12.5])):
         if len(some) < 3:
             print(f"{name}: {len(some)} pairs, too few")
             continue
         ratio = [b / a for a, b in some]
         error = stdev(ratio) / len(ratio) ** 0.5
         print(f"{name}: {len(some)} pairs. Packets per ms: {median(a for a, _ in some):.2f} with 64 bytes, {median(b for _, b in some):.2f} with 63. "
-              f"63 compared with 64: packets {mean(ratio):.4f} +- {error:.4f}, bytes {mean(ratio) * 63 / 64:.4f} +- {error:.4f}, median {median(ratio) * 63 / 64:.4f}")
+              f"63 compared with 64: packets {mean(ratio):.4f} +- {error:.4f}, bytes {mean(ratio) * 63 / 64:.4f} +- {error * 63 / 64:.4f}, median {median(ratio) * 63 / 64:.4f}")
 
 
 def main():

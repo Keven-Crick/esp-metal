@@ -68,19 +68,21 @@ Each figure is from three captures of 5 s that agree within 0.1%. Every frame wa
 
 ### Is 63 bytes ever slower?
 
-**Only by the missing byte, 1.6%, on connections where full packets were never a problem.** There the PC takes the same number of packets either way. Two more boards sent the same data with both sizes, in turns, from RAM, and the PC checked every byte:
+**Slightly, by about the missing byte, in the cases that we have tested.** One byte less in 64 costs 1.6% if the PC takes the same number of packets either way. Two results fit that: those of an ESP32-C3, and those of an ESP32-C5 when the PC took its packets at a high rate. At its usual, lower rate, the C5 lost nothing. Both boards sent the same data with both sizes, in turns, from RAM, and the PC checked every byte:
 
 | Board and connection | 64 bytes per packet | 63 bytes per packet |
 |---|---:|---:|
 | XIAO ESP32-S3, AMD 500 series controller (setup A, raw samples from the table above) | 259 KB/s | 829 KB/s |
 | ESP32-C3 at 160 MHz, straight on an AMD Matisse controller | 1,024 KB/s | 1,008 KB/s |
-| XIAO ESP32-C5 at 240 MHz, behind the USB hub of setup B, while the hub was free | 891 KB/s | 876 KB/s |
-| The same board, while another one on the hub was probably sending | 609 KB/s | 612 KB/s |
+| XIAO ESP32-C5 at 240 MHz, behind the USB hub of setup B, when the PC took more than 12.5 packets per millisecond | 891 KB/s | 876 KB/s |
+| The same board, when the PC took fewer than 10, which was most of the time | 609 KB/s | 612 KB/s |
 
-**So use 63 bytes, unless you know the PC.** It costs 1.6% at most, and on setup A it saves two thirds of the time.
+**So use 63 bytes, unless you know the PC.** On setup A it saves two thirds of the time. On the other two connections, its cost fits the missing byte. Other PCs and hubs may differ.
 
 * **C3:** three runs of 2 MB with each size, which agree within 0.1%. The PC took 16 packets per millisecond in both cases.
-* **C5:** the rate jumped between a few levels by itself, with both sizes. So short runs of 64,512 bytes took turns, and only neighbours were compared. In the 13 pairs with a free hub, the PC took 13.92 and 13.91 packets per millisecond, a ratio of 1.002 +- 0.010.
+* **C5:** the rate jumped between a few levels by itself, with both sizes. Probably other boards on the hub were sending at times, but nobody recorded that. So short runs of 64,512 bytes took turns, and only neighbours were compared, 300 pairs in all:
+  * **In 13 pairs the PC took more than 12.5 packets per millisecond with both sizes.** There, 63 bytes carried 1.4% less on average, with a standard error of 0.9. Single pairs went from 8.4% less to 2.9% more, and 6 of the 13 lost more than 1.6%. These pairs were picked by their rate, so they don't show what caused it.
+  * **Over all 300 pairs,** 63 bytes carried 1.9% more, with a standard error of 0.4.
 * **Loading a packet** takes the C3 4.9 us and the C5 6.5 us, from "the port is free" to "the packet is complete". On setup A that would be in time after a packet of 63 bytes and too late after a full one, which leaves 3.4 us.
 * **How late is too late?** Another program on a XIAO ESP32-S3 loaded its packets of 63 bytes late on purpose, on the same kind of controller as setup A. Up to 9.1 us cost nothing. At 10.1 us single packets were late, and at 12.1 us it was as slow as with full packets.
 
