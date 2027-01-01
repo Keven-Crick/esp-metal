@@ -37,34 +37,49 @@ WAITS_LINES = re.compile(rb"EBM1\x01|(?:REG sys|CAP active|BENCH scalar)=[^\n]*\
 S3_PAD_HOLD = "0x600080d8"
 
 
+def receive(port, data, seconds):
+    """Add what has arrived. False once the board has left USB. pyserial's own read() would then drop the last bytes."""
+    if not select.select([port.fileno()], [], [], seconds)[0]:
+        return True
+    try:
+        new = os.read(port.fileno(), 65536)
+    except OSError:
+        return False
+    data += new
+    return bool(new)
+
+
 def record(port, path, timeout_s, waits, end_mark):
-    data, end, seen = bytearray(), time.monotonic() + timeout_s, 0
-    if waits:
-        time.sleep(0.5)
-        port.write(b"G")
-    while time.monotonic() < end and not end_mark.search(data[-200:]):
-        data += port.read(4096)
-        while waits and (found := waits.search(data, seen)):
-            seen = found.end()
-            port.write(b"\x06")
-    path.write_bytes(data)
-    return {"at": utc(), "bytes": len(data), "done": bool(end_mark.search(data)), "sha256": sha256(path)}
+    data, end, seen, there = bytearray(), time.monotonic() + timeout_s, 0, True
+    try:
+        if waits:
+            time.sleep(0.5)
+            port.write(b"G")
+        while there and time.monotonic() < end and not end_mark.search(data[-200:]):
+            there = receive(port, data, 0.05)
+            while there and waits and (found := waits.search(data, seen)):
+                seen = found.end()
+                port.write(b"\x06")
+    finally:
+        path.write_bytes(data)  # also if the board is gone: its last line shows how far it came
+    return {"at": utc(), "bytes": len(data), "done": bool(end_mark.search(data)), "left_usb": not there, "sha256": sha256(path)}
 
 
 def record_stream(port, path, timeout_s):
     """Everything from the G to DONE, read as soon as it arrives, with a line per read: clock in ns, bytes so far."""
-    fd, data, times, end = port.fileno(), bytearray(), [], time.monotonic() + timeout_s
+    data, times, end, there = bytearray(), [], time.monotonic() + timeout_s, True
     time.sleep(0.5)
     port.reset_input_buffer()
     times.append(f"{time.monotonic_ns()} 0")
     port.write(b"G")
-    while time.monotonic() < end and not DONE.search(data[-200:]):
-        if select.select([fd], [], [], 0.2)[0]:
-            data += os.read(fd, 65536)
+    while there and time.monotonic() < end and not DONE.search(data[-200:]):
+        before = len(data)
+        there = receive(port, data, 0.2)
+        if len(data) > before:
             times.append(f"{time.monotonic_ns()} {len(data)}")
     path.write_bytes(data)
     path.with_suffix(".times").write_text("\n".join(times) + "\n")
-    return {"at": utc(), "bytes": len(data), "done": bool(DONE.search(data)), "sha256": sha256(path)}
+    return {"at": utc(), "bytes": len(data), "done": bool(DONE.search(data)), "left_usb": not there, "sha256": sha256(path)}
 
 
 def main():
