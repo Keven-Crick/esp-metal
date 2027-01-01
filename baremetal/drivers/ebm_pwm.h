@@ -32,7 +32,8 @@
  * hz: 10 to 10,000,000. Returns the real frequency, rounded to 1 Hz. It is at most 0.2% off. 0 if it is impossible:
  * - The pin cannot be an output, or it belongs to the flash, to USB or to the serial port of the PC.
  * - Four other frequencies are already in use. Channels with the same frequency share one of the four timers.
- * On boards with octal PSRAM, also leave out GPIO33 to 37 of the S3, and with PSRAM GPIO16 and 17 of the classic ESP32. */
+ * On boards with octal PSRAM, also leave out GPIO33 to 37 of the S3, and with PSRAM GPIO16 and 17 of the classic ESP32.
+ * While the channel runs, ebm_gpio_read() from gpio_hal.h shows what the pin does. */
 u32 ebm_pwm_start(u32 channel, u32 pin, u32 hz);
 
 /* 0 is always low and 65,536 always high. The change comes with the next period, without a glitch. There are 8,192 steps up to 4,882 Hz, or

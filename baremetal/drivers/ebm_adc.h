@@ -27,7 +27,9 @@
 
 /* Makes the pin an analog input without pulls, and switches the converter on. Each pin has a range of its own, 0 to 3. Returns 0 if this pin
  * cannot do it, or while samples without a gap are being taken. Open your pins again after ebm_rng_hw_sample() and ebm_dual_spec_capture():
- * these also use the converter, and then switch it off. */
+ * these also use the converter, and then switch it off.
+ * With nothing connected, a pin reads close to 0: mostly about 1 mV, and up to 29 mV on one S3. A filter with negative coefficients can then give
+ * small negative results, unless your program limits them or you bias the input. */
 int ebm_adc_open(u32 pin, u32 range);
 
 /* One reading, 0 to 4,095. It takes 7 us on the S3, 9 us on the classic ESP32 and 24 us on the C3, and twice that after another pin. -1 if the

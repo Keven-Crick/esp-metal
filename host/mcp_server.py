@@ -942,8 +942,11 @@ class EspMcpServer:
             }
 
         forbid = ("id", "op") if spec.category == "rpc" else ()
+        schema = spec.input_schema
+        if spec.name == "firmware_build" and not (isinstance(arguments, dict) and "project_dir" in arguments):
+            schema = {**schema, "required": ["chip", "app", "target"]}  # only a project of your own names its chip itself
         err = validate_arguments(
-            spec.input_schema,
+            schema,
             arguments,
             tool_name=spec.name,
             forbid_keys=forbid,
@@ -1340,6 +1343,106 @@ class EspMcpServer:
         )
         return err
 
+    def _make(self, argv: list[str], building: dict[str, Any]) -> dict[str, Any] | None:
+        """Run make. Returns what went wrong, with the lines of the compiler if it complained."""
+        failed: dict[str, Any] = {"ok": False, "code": "hardware_error", "tool": "firmware_build"}
+        try:
+            proc = self._subprocess_runner(argv, capture_output=True, text=True, timeout=120.0, check=False)
+        except subprocess.TimeoutExpired:
+            return {
+                **failed,
+                "code": "timeout",
+                "timeout_s": 120.0,
+                "partial_progress": building,
+                "message": "firmware build timed out after 120 s",
+                "hint": "Check host CPU load and retry.",
+            }
+        except OSError as exc:
+            return {**failed, "message": f"failed to invoke make: {exc}", "hint": "Ensure GNU Make and Espressif GCC 14.4.0 are on PATH."}
+        if proc.returncode == 0:
+            return None
+        output = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
+        errors = [line for line in output.splitlines() if re.search(r": (fatal )?error: |undefined reference to|multiple definition of", line)]
+        if errors:
+            hint = "Correct these lines and build again."
+        elif re.search(r"not found|No such file", output):
+            hint = "Ensure Espressif GCC (xtensa-esp-elf / riscv32-esp-elf 14.4.0) is on PATH."
+        else:
+            hint = "detail has the last lines that make printed."
+        return {
+            **failed,
+            "exit_code": proc.returncode,
+            "message": f"make failed with exit code {proc.returncode}",
+            "detail": "\n".join(errors)[:1000] if errors else output[-1000:],
+            "hint": hint,
+        }
+
+    def _build_project(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        """Build a project of somebody's own, as scripts/new_app.sh makes them. Its Makefile names the chip and the drivers."""
+        given, target = arguments["project_dir"], arguments["target"]
+
+        def refuse(field: str, message: str, hint: str) -> dict[str, Any]:
+            return {
+                "ok": False,
+                "code": "invalid_arguments",
+                "tool": "firmware_build",
+                "field": field,
+                "message": message,
+                "accepted_fields": ["project_dir", "target"],
+                "valid_shape": {"name": "firmware_build", "arguments": {"project_dir": "../my-app", "target": target}},
+                "hint": hint,
+            }
+
+        others = sorted(arguments.keys() - {"project_dir", "target"})
+        if others:
+            return refuse(others[0], f"{others[0]} does not go together with project_dir", "Its Makefile names the chip and the folders. Give only project_dir and target.")
+        safe = _SAFE_OUT_DIR_RE.fullmatch(given.removeprefix("~"))
+        folder = Path(os.path.realpath(self.repo_root / os.path.expanduser(given))) if safe else Path()
+        if not safe or not _SAFE_OUT_DIR_RE.fullmatch(str(folder)):
+            return refuse("project_dir", f"unsafe project_dir path: {given!r}", "make cannot work with spaces or special characters in a path.")
+        if not re.search(r"^EBM_ROOT\b", _read_small_text(folder / "Makefile") or "", re.M):
+            return refuse(
+                "project_dir",
+                f"no project of this kit in {folder}: a Makefile that sets EBM_ROOT is missing",
+                "Make one with: bash scripts/new_app.sh ../my-app --chip s3 --template starter. Relative paths start at the repository.",
+            )
+
+        def images() -> dict[Path, int]:
+            return {path: path.stat().st_mtime_ns for path in (folder / "build").glob(f"ebm_*_{target}.json")}
+
+        before = images()
+        failed = self._make(["make", "-C", str(folder), f"TARGET={target}"], {"project_dir": str(folder), "target": target})
+        if failed:
+            return failed
+        after = images()
+        built = [path for path, written in after.items() if before.get(path) != written] or list(after)
+        try:
+            (path,) = built
+            manifest, binary = json.loads(path.read_text(encoding="utf-8")), path.with_suffix(".bin")
+            result = {
+                "ok": True,
+                "binary_path": str(binary),
+                "bytes": binary.stat().st_size,
+                "sha256": _sha256_file(binary),
+                "chip": manifest["chip"],
+                "target": manifest["mode"],
+                "rom_calls": manifest["rom_calls"],
+            }
+            if (result["sha256"], result["target"]) != (manifest["sha256"], target):
+                raise ValueError(f"{binary.name} is not the image that {path.name} describes")
+        except (OSError, ValueError, KeyError) as exc:
+            return {
+                "ok": False,
+                "code": "hardware_error",
+                "tool": "firmware_build",
+                "message": f"make succeeded, but {folder / 'build'} has {len(built)} images for TARGET={target}, or a broken one: {exc}",
+                "hint": "The Makefile has to write one build/ebm_<chip>_<app>_<target>.bin with its .json, as those of scripts/new_app.sh do.",
+            }
+        if target == "ram":
+            load = {"port": "<from board_status>", "bin_path": str(binary), "chip": "esp32" + result["chip"].removeprefix("esp32")}
+            result["next"] = {"name": "firmware_load_ram", "arguments": load}
+        return result
+
     def _exec_firmware(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         if tool_name == "firmware_catalog":
             return query_firmware_catalog(
@@ -1348,6 +1451,9 @@ class EspMcpServer:
                 app=arguments.get("app"),
                 target=arguments.get("target"),
             )
+
+        if tool_name == "firmware_build" and "project_dir" in arguments:
+            return self._build_project(arguments)
 
         if tool_name == "firmware_build":
             chip = arguments["chip"]
@@ -1362,7 +1468,7 @@ class EspMcpServer:
                     "tool": "firmware_build",
                     "field": "app",
                     "message": f"invalid app identifier: {app!r}",
-                    "accepted_fields": ["app", "chip", "out_dir", "reproducible", "target"],
+                    "accepted_fields": ["app", "chip", "out_dir", "project_dir", "reproducible", "target"],
                     "valid_shape": {"name": "firmware_build", "arguments": {"chip": chip, "app": "mcp_rpc", "target": target}},
                     "hint": "Call firmware_catalog() to see valid app names for this chip.",
                 }
@@ -1376,7 +1482,7 @@ class EspMcpServer:
                     "tool": "firmware_build",
                     "field": "app",
                     "message": f"unsupported (chip={chip!r}, app={app!r}) combination",
-                    "accepted_fields": ["app", "chip", "out_dir", "reproducible", "target"],
+                    "accepted_fields": ["app", "chip", "out_dir", "project_dir", "reproducible", "target"],
                     "valid_shape": {
                         "name": "firmware_build",
                         "arguments": {"chip": chip, "app": valid_apps[0] if valid_apps else "starter", "target": target},
@@ -1391,7 +1497,7 @@ class EspMcpServer:
                     "tool": "firmware_build",
                     "field": "target",
                     "message": f"{app} only runs from RAM: {RAM_ONLY[chip, app]}",
-                    "accepted_fields": ["app", "chip", "out_dir", "reproducible", "target"],
+                    "accepted_fields": ["app", "chip", "out_dir", "project_dir", "reproducible", "target"],
                     "valid_shape": {"name": "firmware_build", "arguments": {"chip": chip, "app": app, "target": "ram"}},
                     "hint": "Build it with target='ram' and start it with firmware_load_ram.",
                 }
@@ -1407,47 +1513,10 @@ class EspMcpServer:
                 }
 
             def _run_make(out_path: str) -> tuple[dict[str, Any] | None, Path]:
-                argv = [
-                    "make", "-C", str(baremetal_dir),
-                    f"CHIP={chip}", f"APP={app}", f"TARGET={target}", f"OUT={out_path}",
-                ]
-                try:
-                    proc = self._subprocess_runner(
-                        argv, capture_output=True, text=True, timeout=120.0, check=False
-                    )
-                except subprocess.TimeoutExpired:
-                    return {
-                        "ok": False,
-                        "code": "timeout",
-                        "tool": "firmware_build",
-                        "timeout_s": 120.0,
-                        "partial_progress": {"chip": chip, "app": app, "target": target},
-                        "message": "firmware build timed out after 120 s",
-                        "hint": "Check host CPU load and retry.",
-                    }, Path(out_path)
-                except OSError as exc:
-                    return {
-                        "ok": False,
-                        "code": "hardware_error",
-                        "tool": "firmware_build",
-                        "message": f"failed to invoke make: {exc}",
-                        "hint": "Ensure GNU Make and Espressif GCC 14.4.0 are on PATH.",
-                    }, Path(out_path)
-
-                if proc.returncode != 0:
-                    tail = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()[-1000:]
-                    return {
-                        "ok": False,
-                        "code": "hardware_error",
-                        "tool": "firmware_build",
-                        "exit_code": proc.returncode,
-                        "message": f"make failed with exit code {proc.returncode}",
-                        "detail": tail,
-                        "hint": "Ensure Espressif GCC (xtensa-esp-elf / riscv32-esp-elf 14.4.0) is on PATH.",
-                    }, Path(out_path)
-
+                argv = ["make", "-C", str(baremetal_dir), f"CHIP={chip}", f"APP={app}", f"TARGET={target}", f"OUT={out_path}"]
+                failed = self._make(argv, {"chip": chip, "app": app, "target": target})
                 out_resolved = Path(out_path) if os.path.isabs(out_path) else (baremetal_dir / out_path)
-                return None, out_resolved / f"ebm_{chip}_{app}_{target}"
+                return failed, out_resolved / f"ebm_{chip}_{app}_{target}"
 
             out_dir = arguments.get("out_dir") or "build"
             if not _SAFE_OUT_DIR_RE.fullmatch(out_dir) or ".." in Path(out_dir).parts:
@@ -1457,7 +1526,7 @@ class EspMcpServer:
                     "tool": "firmware_build",
                     "field": "out_dir",
                     "message": f"unsafe out_dir path: {out_dir!r}",
-                    "accepted_fields": ["app", "chip", "out_dir", "reproducible", "target"],
+                    "accepted_fields": ["app", "chip", "out_dir", "project_dir", "reproducible", "target"],
                     "valid_shape": {"name": "firmware_build", "arguments": {"chip": chip, "app": app, "target": target}},
                     "hint": "Use a clean path without spaces, shell metacharacters, or '..' segments.",
                 }

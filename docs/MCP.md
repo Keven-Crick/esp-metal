@@ -46,24 +46,46 @@ To avoid `tools/list` token bloat and preserve warm LLM prompt-prefix caching, t
 
 | Ask | Answer |
 |---|---|
-| `find("continuous sensor data esp32 s3 filtering send to computer")` | The parts for the job, such as the FIR filter and the lossless capture over USB, and whether each one is ready or only a demo |
+| `find("continuous sensor data esp32 s3 filtering send to computer")` | The parts for the job, such as the ADC, the FIR filter and the lossless capture over USB, and what a project needs to use them together |
+| `find("chip:s3 driver:adc driver:pwm")` | Exactly these parts, with one set of lines for the `Makefile` |
 | `find("driver:i2c")`, `find("driver:capture-stream")` | The parts with that name, tag or header |
 | `find("chip:c5 quirks")` | The chip: flash offset, memory, how many images have run on it, its traps, those of its boards in [boards/](../boards/), and the parts that it doesn't have |
 | `find("chip:c5")` | The same, and a list of the parts that it has |
 | `find("save high score deep sleep")` | What is missing in this project, and what to do instead |
 | `find("all", category="capability")` | All parts, demos and gaps in one short list |
 
-What an entry in `capabilities` says:
+Answers are short, because an agent pays for every character: about 1,300 for one part, and rarely more than 3,500 for several. What a card in `capabilities` says:
 
-* **`status`:** `ready_to_call` has a header with functions for your program. `demo_only` runs inside a program or a self-test of this project, and `missing` says what you would have to write first. `not_implemented` isn't there at all, so tell your user before you start.
+* **`inc`, `src` and `api`:** the headers to include, the files to link as the `Makefile` in `baremetal/` sees them, and the functions that most programs need, as they are in the header.
+* **`quirk`:** what you have to know to call them: units, limits, traps.
+* **`measured`:** the main numbers, such as samples per second or CPU time.
+* **`self_contained`:** the card is enough to call the part. There is no need to open a `.c` file.
 * **`chips`:** the evidence on each chip, from `L2` (only built) to `L5` (two boards). Never carry it over to another chip. `not_on` marks a part that your chip doesn't have.
-* **`signatures`, `sources` and `template_or_example`:** the C functions as they are in the header, the files to link, and one command that makes a new program with this part in it and builds it. Run that command from the root of this project, with the compiler on the `PATH`.
-* **`measured_performance`:** numbers, each with the conditions that it was measured under.
-* **`conflicts_and_quirks`:** what the part takes for itself, such as a DMA channel, a timer or pins, and its traps.
+* **`status`:** a card without it is ready to call. `demo_only` runs inside a program or a self-test of this project, and `missing` says what you would have to write first. `not_implemented` isn't there at all, so tell your user before you start.
 
-A question in words gets up to four entries with everything in them. Others that fit are named in `more_capabilities`, and `find("driver:<id>")` opens any of them. Nothing of this is in `tools/list`, so it costs no tokens until an agent asks.
+`detail="full"` adds more functions, what the part takes for itself (`claims`), more limits, all measurements with their conditions, an example with its size, and a template that already has the part in it. Other parts that fit are only named in `more_capabilities`, and so are one guide and the tools for the same thing. `find("driver:<id>")`, `find("esp_scope")` and `find("guide:scope-capture")` open them.
 
-The entries are in [mcp_catalog.py](../host/mcp_catalog.py), written by hand from the headers and from the pages in this folder. If you change one of those, change the entry, too.
+### Several Parts in One Program
+
+If at least one part is ready, the answer also has `compose`: `includes`, `extra_src` and `extra_inc` for all of them together, each file once. The `hint` says how to start a project with them and how to build it. Two parts can want the same hardware:
+
+| Hardware | Examples | In the answer |
+|---|---|---|
+| Only one driver can have it | a timer, SPI2, the USB port | `ok` is `false`, with an entry in `conflicts`. There is nothing to build |
+| There are several of it, so each part needs its own | DMA channels, PWM channels, pins | a sentence in `warnings` |
+| Parts share it, because they use the same driver | the I2C bus, a display | nothing |
+
+`warnings` also names parts that your chip doesn't have, that are only a demo, or that only work from RAM.
+
+Scripts get the same from the command line:
+
+```sh
+python3 host/mcp_catalog.py compose --chip s3 --drivers adc,pwm --json
+```
+
+This prints one JSON object with `ok`, `chip`, `drivers`, `includes`, `extra_src`, `extra_inc`, `conflicts`, `warnings` and `errors`. The exit status is 0 if the drivers go together, and 2 if there is a conflict, a name is unknown, or a driver isn't ready for this chip. With `--template game_2d`, the drivers of that template count as well.
+
+The entries are in [mcp_catalog.py](../host/mcp_catalog.py), written by hand from the headers and from the pages in this folder. If you change one of those, change the entry, too. Nothing of this is in `tools/list`, so it costs no tokens until an agent asks.
 
 ## Gated Tool Suite
 
@@ -97,6 +119,7 @@ Any `run` result exceeding **24 KiB UTF-8** is automatically spilled to a tracke
 
 - `firmware_catalog(chip?, app?, target?)`: parses the current image hashes, their levels from `L2` to `L5`, flash offsets, and footprints directly from `docs/PROVENANCE.md` and `docs/BENCH_RESULTS.md`. Without any of the three it gives an overview of the levels. `buildable_without_listed_hash` names the apps that can be built but have no hash in that list.
 - `firmware_build(chip, app, target, reproducible?, out_dir?)`: invokes `make -C baremetal ...` (optional 2x independent build `cmp=0` check across `.elf`, `.bin`, `.json`). The ESP32-P4 has `starter` and `mcp_rpc`. `otg_stream` for the S3 and the [receiver](C5_RADIO.md) for the C5 (`live_sdr`, `rf_rx`, `c5_iq_probe`) only run from RAM; `target="flash"` is refused.
+- `firmware_build(project_dir, target)`: builds a project of your own, as [new_app.sh](../scripts/new_app.sh) makes them, with the `Makefile` in that folder. A relative path starts at this repository, so `../my-app` is right beside it. The answer has `binary_path`, `bytes`, `sha256`, `chip`, `target` and `rom_calls`, and for a RAM image also the call that loads it, in `next`. If the compiler finds mistakes, `detail` has its lines. A folder whose `Makefile` doesn't set `EBM_ROOT` is refused, but that is no protection: `make` runs whatever the `Makefile` says, so only build projects that you trust.
 - `firmware_load_ram(port, bin_path, chip, mac?, baud?)`: non-destructive `--no-stub load-ram` (`0` flash writes) with Linux `termios` `VMIN=1` cleanup. `otg_stream` then takes the serial port away: it disappears about 2 s after the start and is back about 15 s later at the latest. The answer says so in `port_goes_away`.
 - `firmware_backup_flash(port, chip, out_path, mac?, baud?)`: 2x full-flash readback verifying byte-for-byte `cmp=0` + `.sha256` sidecar.
 - `firmware_flash(port, bin_path, chip, backup_sha256, confirm_flash, ...)`: protected by a hard server-side `safety_gate` requiring `confirm_flash === true` and a valid 64-hex `backup_sha256`, validating the 24-byte ESP ROM v2 header (`0xE9` magic, matching `chip_id`, checksum/SHA-256, and flash XIP layout), pre-verifying expected `mac` via sysfs + read-only `esptool read-mac` before `write-flash`, and refusing RAM-only images, wrong chip boot offsets, bare `ttyACM`/`ttyUSB` paths, and accidental Heltec V4.3 stock firmware restores (which auto-transmit LoRa near 868 MHz on boot; flash `APP=heltec_park` instead).

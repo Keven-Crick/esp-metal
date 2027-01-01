@@ -334,7 +334,9 @@ SRC += drivers/ebm_telemetry.c drivers/mcp_rpc_core.c
 endif
 endif
 # More sources for your own program, relative to this folder or absolute. The templates use it.
-SRC += $(EXTRA_SRC)
+# Parts can share a file, and the core has some of them already. Each is linked once, in the order in which they are named.
+once = $(if $1,$(firstword $1) $(call once,$(filter-out $(firstword $1),$1)))
+SRC += $(filter-out $(SRC),$(call once,$(EXTRA_SRC)))
 FLAGS := $(ARCH) -D$(CH) -DCPU_MHZ=$(MHz) -DHF=$(if $(filter flash,$(TARGET)),1,0) -Icore $(EXTRA_INC) $(OPT) $(if $(filter s3 c5,$(CHIP)),-fno-strict-aliasing) -nostdlib -nostdinc -ffreestanding -fno-builtin -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fno-tree-loop-distribute-patterns -fno-pic -fno-pie -Wall -Wextra -Werror -ffunction-sections -fdata-sections
 # Host suites: each is built once, at -O2 with ASan and UBSan, as $(OUT)/host_<suite>_asan.
 SRCS_pillars := gfx/gfx.c gfx/gfx_font8x8.c drivers/spi_display.c drivers/qspi_display.c \

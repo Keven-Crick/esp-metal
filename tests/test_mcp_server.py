@@ -281,11 +281,13 @@ def test_find_discovery_and_guides() -> None:
     assert "heltec_park" in res_rf["guides"][0]["body"]
 
 
-def _find(query: str, **kwargs) -> dict:
+def _find(query: str, *, below: int = 15_000, **kwargs) -> dict:
     """Ask as a client does. An answer that is too large for one message would come back as a file."""
     params = {"name": "find", "arguments": {"query": query, **kwargs}}
     result = mcp_server.EspMcpServer().handle({"jsonrpc": "2.0", "id": 11, "method": "tools/call", "params": params})["result"]
     assert result["isError"] is False and "truncated" not in result["structuredContent"], result
+    size = len(result["content"][0]["text"])
+    assert size < below, (query, size)  # clients cut long answers off at about 20,000, and then the agent asks again
     return result["structuredContent"]
 
 
@@ -293,33 +295,47 @@ def test_find_reusable_parts_for_real_questions() -> None:
     def parts(query: str, **kwargs) -> dict[str, dict]:
         return {c["id"]: c for c in _find(query, **kwargs)["capabilities"]}
 
-    # From a sensor to the PC: the ADC has its own DMA channel, and the fast USB link has a catch.
+    # From a sensor to the PC. Each card is enough to call its part, with its catch, and the hint says how to go on.
     for query in (
         "continuous sensor data esp32 s3 filtering send to computer",
         "I need to continuously process sensor data on an ESP32-S3, perform filtering and send the results to a computer. "
         "What existing components should I use?",
     ):
-        got = parts(query)
-        assert got["adc"]["status"] == "ready_to_call" and got["adc"]["header"].endswith("/ebm_adc.h") and "GDMA channel 2" in str(got["adc"]["conflicts_and_quirks"])
-        assert got["pie-dsp"]["status"] == "ready_to_call" and got["pie-dsp"]["header"] == "baremetal/dsp/pie_kernels.h"
-        assert any("ebm_pie_fir_q15(" in s for s in got["pie-dsp"]["signatures"])
-        stream = got["capture-stream"]
-        assert stream["status"] == "ready_to_call" and stream["header"].endswith("/capture_stream.h")
-        assert "--chip s3 --template pie_stream" in stream["template_or_example"][0] and "63 bytes" in str(stream["conflicts_and_quirks"])
-        assert got["usb-otg-bulk"]["header"].endswith("/dwc2_otg_s3.h") and "RAM images only" in str(got["usb-otg-bulk"]["conflicts_and_quirks"])
+        answer = _find(query, below=3_500)
+        got = {c["id"]: c for c in answer["capabilities"]}
+        assert got.keys() == {"adc", "pie-dsp", "capture-stream"} and all(c["self_contained"] and "status" not in c for c in got.values()), got
+        assert (got["adc"]["inc"], got["adc"]["src"]) == ("ebm_adc.h", "drivers/ebm_adc.c") and "i32 ebm_adc_read_mv(u32 pin, u32 times)" in got["adc"]["api"]
+        assert "ebm_pie_fir_q15(" in str(got["pie-dsp"]["api"]) and "63 bytes" in got["capture-stream"]["quirk"]
+        assert answer["compose"]["ok"] and "usb-otg-bulk" in answer["more_capabilities"]
+        assert all(text in answer["hint"] for text in ("No .c file to read", "new_app.sh", "'project_dir'"))
+        # The numbers that decide whether a part is fast enough are in the short card, too.
+        assert "83,333" in got["adc"]["measured"] and "0.92 cycles per tap" in got["pie-dsp"]["measured"] and "455,000" in got["capture-stream"]["measured"]
 
-    got = parts("dual core contention classic esp32")
+    # An agent pays for each answer, so the usual questions get short ones, in which tools are only names.
+    for query in (
+        "S3 ADC", "ADC + PWM + FIR + USB", "chip:s3 driver:adc driver:pwm", "adc continuous dma stream", "driver:i2c", "usb", "chip:s3",
+        "sample an adc pin at 50 kHz, FIR filter it, stream frames over USB and make PWM, esp32s3", "play a tone while drawing on a screen",
+        "read a sensor over i2c and show it on a display", "lora radio and display on s3", "encrypt adc samples and send them to the pc",
+    ):
+        answer = _find(query, below=3_500)
+        assert len(answer["tools"]) <= 3 and all(set(t) == {"name"} for t in answer["tools"]), query
+    assert parts("ADC + PWM + FIR + USB").keys() == {"adc", "pwm", "pie-dsp", "capture-stream"}
+    assert "RAM images only" in parts("driver:otg")["usb-otg-bulk"]["quirk"]
+
+    # Everything that is known about a part comes with detail="full".
+    got = parts("dual core contention classic esp32", detail="full")
+    assert "void ebm_adc_stop(ebm_adc_stream_t *s)" in parts("driver:adc", detail="full")["adc"]["api"]
     bank = got["sram0-code-bank"]
-    assert "EBM_SRAM0" in bank["signatures"][0] and "--chip esp32 --template dualcore_sram0" in bank["template_or_example"][0]
-    assert "1.98x to 2.00x" in bank["measured_performance"][0] and "1.04x to 1.50x" in bank["measured_performance"][0]
-    assert got["dual-core"]["header"].endswith("/cpu1_rt.h") and "baremetal/drivers/ebm_spsc.h" in got["dual-core"]["sources"]
+    assert "EBM_SRAM0" in bank["api"][0] and "--chip esp32 --template dualcore_sram0" in bank["template"]
+    assert "1.98x to 2.00x" in bank["measured"][0] and "1.04x to 1.50x" in bank["measured"][0]
+    assert got["dual-core"]["header"].endswith("/cpu1_rt.h") and "ebm_spsc.h" in got["dual-core"]["inc"] and got["dual-core"]["claims"] == ["CPU1"]
 
     answer = _find("esp32 c5 radio 2.4 ghz quirks flash offset")
     (chip,), radio = answer["chips"], answer["capabilities"][0]
     assert chip["chip"] == "c5" and chip["flash_offset"] == "0x2000" and "--after watchdog-reset" in str(chip["quirks"])
-    assert radio["id"] == "c5-radio" and radio["header"] == "baremetal/c5/rf_rx.h"
+    assert radio["id"] == "c5-radio" and radio["inc"] == "rf_rx.h"
     for fact in ("tunes 2096 to 2826 and 4730 to 6364 MHz", "confirmed at 17 frequencies from 2120 to 2600.55 MHz", "Apache-2.0", "libphy.a", "RAM images only"):
-        assert fact in str(radio["conflicts_and_quirks"]), fact
+        assert fact in radio["quirk"], fact
 
     # What is missing is said to be missing, and nothing else is offered instead.
     got = parts("save high score to flash or deep sleep battery handheld")
@@ -349,6 +365,122 @@ def test_find_reusable_parts_for_real_questions() -> None:
     assert [c["id"] for c in listed["capabilities"]] == [c.id for c in mcp_catalog.CAPABILITIES] and not listed["tools"] and not listed["guides"]
     for query, kwargs in (("scope", {"category": "rpc"}), ("guide:all", {}), ("esp_scope", {}), ("verb:export", {})):
         assert "capabilities" not in _find(query, **kwargs), query
+
+
+def test_several_drivers_in_one_program() -> None:
+    def compose(chip: str, drivers: str, template: str = "starter") -> dict:
+        """As scripts call it, from any folder."""
+        command = [sys.executable, "-B", str(ROOT / "host/mcp_catalog.py"), "compose", "--chip", chip, "--drivers", drivers, "--template", template, "--json"]
+        run = subprocess.run(command, capture_output=True, text=True, cwd="/", timeout=30)
+        answer = json.loads(run.stdout)
+        assert list(answer) == ["ok", "chip", "drivers", "includes", "extra_src", "extra_inc", "conflicts", "warnings", "errors"] and not run.stderr
+        assert run.returncode == (0 if answer["ok"] else 2) and answer["ok"] == (not answer["conflicts"] and not answer["errors"])
+        assert answer["ok"] or not (answer["includes"] or answer["extra_src"] or answer["extra_inc"])
+        return answer
+
+    # Two drivers are both in the answer, with one set of lines for the Makefile. The chip still counts.
+    answer = _find("chip:s3 driver:adc driver:pwm", category="capability")
+    lines = {"ok": True, "chip": "s3", "includes": ["ebm_adc.h", "ebm_pwm.h"], "extra_src": "drivers/ebm_adc.c drivers/ebm_pwm.c", "extra_inc": "-Idrivers"}
+    assert [c["id"] for c in answer["capabilities"]] == ["adc", "pwm"] and answer["compose"] == lines
+    assert compose("esp32s3", "adc, pwm,ADC") == {**lines, "drivers": ["adc", "pwm"], "conflicts": [], "warnings": [], "errors": []}
+    answer = _find("chip:c5 driver:adc driver:radio")
+    assert [c["id"] for c in answer["capabilities"]] == ["c5-radio"] and "adc is not for c5" in str(answer["compose"]["warnings"])
+
+    # Exclusive hardware is a conflict, however somebody asks.
+    timer = [{"resource": "TG0_T0", "drivers": ["dac-audio", "timestamp-clock"]}]
+    for query in ("driver:dac driver:rx-timing", "chip:esp32 driver:dac driver:rx-timing"):
+        answer = _find(query)["compose"]
+        assert answer["ok"] is False and answer["conflicts"] == timer and "extra_src" not in answer, answer
+    answer = compose("esp32", "dac,rx-timing")
+    assert answer["conflicts"] == timer and "timestamp-clock is not for esp32" in answer["errors"][0]
+    assert [c["resource"] for c in compose("s3", "usb-otg-bulk,ebm1-frames")["conflicts"]] == ["USB_SERIAL"]
+
+    # Of two alternatives a program needs only one, so they are no conflict, and a name that fits both has to be made clear.
+    for query in ("driver:psram", "psram", "timer", "chip:s3 driver:psram driver:adc"):
+        answer = _find(query)
+        assert len(answer["capabilities"]) > 1 and answer["compose"]["ok"] and answer["compose"]["extra_src"], answer
+    assert "psram can be opi-psram, quad-psram" in str(answer["compose"]["warnings"]) and "No part is called foo." in _find("driver:foo driver:bar")["hint"]
+
+    # If there are several of it, such as DMA channels, PWM channels or pins, that is only a warning.
+    answer = compose("s3", "display-co5300,sx1262-rx")
+    assert [c["resource"] for c in answer["conflicts"]] == ["GPSPI2"] and "GDMA_CH0 is used by display-co5300, sx1262-rx" in str(answer["warnings"])
+    answer = _find("chip:s3 driver:pwm driver:capture-40mhz")["compose"]
+    assert answer["ok"] and "LEDC is used by" in str(answer["warnings"]) and "capture-40mhz is demo_only" in str(answer["warnings"])
+    assert "GPIO33 to 37" in str(compose("s3", "pwm,opi-psram")["warnings"])
+
+    # Parts that go through the same driver share it. One that takes the place of another's file leaves that out.
+    answer = compose("s3", "touch,i2c-master,display-co5300,screen-strips")
+    assert answer["ok"] and not answer["warnings"] and answer["extra_src"].split().count("drivers/i2c_master.c") == 1
+    answer = compose("s3", "capture-stream,usb-otg-bulk")
+    assert answer["ok"] and "usb_packets.c" not in answer["extra_src"] and "RAM image" in str(answer["warnings"]) and "-DEBM_BAREMETAL" in answer["extra_inc"]
+
+    # A template has drivers of its own.
+    assert compose("s3", "sx1262-rx")["ok"] and compose("s3", "sx1262-rx", "gfx_display")["conflicts"][0]["resource"] == "GPSPI2"
+    answer = compose("s3", "adc", "game_2d")
+    assert answer["ok"] and answer["extra_src"] == "drivers/ebm_adc.c" and "display-co5300 takes GPIO4 to 7" in str(answer["warnings"])
+    assert "usb_packets.c" in compose("s3", "usb-otg-bulk", "pie_stream")["errors"][0]
+
+    for chip, drivers, template, why in (
+        ("s3", "adc,pvm", "starter", "Similar: pm, pwm"), ("s3", "display", "starter", "Name one of them"), ("s3", "rmt-led-ir", "starter", "demo_only"),
+        ("s3", ",", "starter", "at least one"), ("s9", "adc", "starter", "No chip"), ("c3", "adc", "game_2d", "No template"),
+    ):
+        assert why in str(compose(chip, drivers, template)["errors"]), (chip, drivers, template)
+
+    # Every part that is ready names files that are there, on each of its chips.
+    for c in mcp_catalog.CAPABILITIES:
+        for chip in c.chips if c.status == "ready_to_call" else ():
+            answer = mcp_catalog.compose_by_name(chip, [c.id])
+            assert answer["ok"] and all((ROOT / "baremetal" / file).is_file() for file in answer["extra_src"].split()), (chip, answer)
+
+
+def test_build_of_your_own_project() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        app, calls, says = Path(os.path.realpath(tmp)) / "my-app", [], []
+        (app / "build").mkdir(parents=True)
+
+        def image(chip: str, mode: str, data: bytes) -> None:
+            path = app / f"build/ebm_{chip}_starter_{mode}"
+            path.with_suffix(".bin").write_bytes(data)
+            path.with_suffix(".json").write_text(json.dumps({"chip": chip, "mode": mode, "sha256": hashlib.sha256(data).hexdigest(), "rom_calls": 0}))
+
+        def fake_make(argv, **_kwargs):
+            calls.append(argv)
+            if says:
+                return subprocess.CompletedProcess(argv, 2, stdout="", stderr=says[0])
+            image("c3", argv[-1].removeprefix("TARGET="), b"the new image")
+            return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+
+        server = mcp_server.EspMcpServer(subprocess_runner=fake_make)
+
+        def build(**arguments) -> dict:
+            params = {"name": "run", "arguments": {"name": "firmware_build", "arguments": arguments}}
+            return server.handle({"jsonrpc": "2.0", "id": 41, "method": "tools/call", "params": params})["result"]["structuredContent"]
+
+        # make only runs in a project of this kit, whose Makefile decides about everything but the target.
+        (app / "Makefile").write_text("all:\n\ttrue\n")
+        for arguments, field in (
+            ({"project_dir": str(app)}, "project_dir"), ({"project_dir": str(app / "nothing")}, "project_dir"), ({"project_dir": "baremetal"}, "project_dir"),
+            ({"project_dir": "../my app; rm -rf /"}, "project_dir"), ({"project_dir": "templates/starter", "chip": "s3"}, "chip"), ({"app": "starter"}, "chip"),
+        ):
+            answer = build(target="ram", **arguments)
+            assert answer["code"] == "invalid_arguments" and answer["field"] == field and not calls, answer
+
+        # An older image for another chip is there, too. The answer is about the one that was built now.
+        (app / "Makefile").write_text("EBM_ROOT ?= /path/to/esp-metal\nall:\n\ttrue\n")
+        image("s3", "ram", b"an old image")
+        answer, binary = build(project_dir=str(app), target="ram"), app / "build/ebm_c3_starter_ram.bin"
+        assert calls == [["make", "-C", str(app), "TARGET=ram"]]
+        load = answer.pop("next")
+        assert answer == {
+            "ok": True, "binary_path": str(binary), "bytes": 13, "sha256": hashlib.sha256(b"the new image").hexdigest(), "chip": "c3", "target": "ram", "rom_calls": 0,
+        }
+        assert load["name"] == "firmware_load_ram" and load["arguments"]["bin_path"] == str(binary) and load["arguments"]["chip"] == "esp32c3"
+        assert build(project_dir=str(app), target="flash")["binary_path"].endswith("_flash.bin")
+
+        # The lines that help are the compiler's.
+        says.append(f"make[1]: Entering directory\n{app}/main.c:7:5: error: implicit declaration of function 'foo'\ncc1: all warnings being treated as errors\n")
+        answer = build(project_dir=str(app), target="ram")
+        assert answer["ok"] is False and answer["detail"] == f"{app}/main.c:7:5: error: implicit declaration of function 'foo'"
 
 
 def test_run_strict_validation_and_self_healing_errors() -> None:
@@ -1211,6 +1343,8 @@ def main() -> None:
     test_initialize_and_static_tools_list()
     test_find_discovery_and_guides()
     test_find_reusable_parts_for_real_questions()
+    test_several_drivers_in_one_program()
+    test_build_of_your_own_project()
     test_run_strict_validation_and_self_healing_errors()
     test_capture_store_vcd_lru_and_spill()
     test_firmware_catalog_build_and_flash_safety_gates()
