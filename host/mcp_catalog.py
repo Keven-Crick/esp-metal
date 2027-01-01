@@ -29,7 +29,7 @@ RF_NOTES = {
     "sx1262_rx": "RX-only Tier 2 (PLL lock + on-board response; no signal decoded)",
     "heltec_park": "Keeps Heltec V4.3 silent (stock auto-TXs 868 MHz)",
     "sdr_dsp_bench": "No radio: the chip computes the signal itself",
-    "live_sdr": "RX-only, 2096-2826 and 4730-6364 MHz: Tier 4 (LTE, 5G, Bluetooth and Wi-Fi decoded) at 2.1-2.6 GHz, Tier 3 at two 5 GHz channels",
+    "live_sdr": "RX-only, tunes 2096-2826 and 4730-6364 MHz: Tier 4 (LTE, 5G, Bluetooth and Wi-Fi decoded) at 2.1-2.6 GHz, Tier 3 at two 5 GHz channels",
     "c5_iq_probe": "RX-only I/Q of the same receiver as live_sdr, in short bursts or with gaps",
     "rf_rx": "RX-only scan of both ranges: PLL lock and power per channel (Tier 2)",
     "rx_timing": "No radio: compares the chip's clocks with each other and with USB",
@@ -395,7 +395,7 @@ WORKFLOW_GUIDES: tuple[GuideSpec, ...] = (
             "Radio safety and evidence tiers:\n"
             "- No zero-SDK image in this repository switches on an RF transmitter. A register setting is never legal permission to transmit; follow local spectrum regulations.\n"
             "- APP=sx1262_rx (Heltec V4.3) is receive-only: it rejects SX1262 TX commands (0x83, 0xD1, 0xD2), holds front-end CTX (GPIO5) and CPS (GPIO46) low, and releases the stock pin holds on GPIO2/GPIO7 only after setting safe levels. Tier 2: it locks 37.0-1430.0 MHz and responds to on-board crystal harmonics, but NO external signal has been received or decoded.\n"
-            "- CHIP=c5 APP=live_sdr, rf_rx and c5_iq_probe (XIAO ESP32-C5, RAM only) receive 2096-2826 and 4730-6364 MHz, nothing else. The driver refuses the transmitter's power, clock and analog blocks. Tier 4 between 2120 and 2600.55 MHz (LTE, 5G, Bluetooth and Wi-Fi decoded), Tier 3 at 5220 and 5745 MHz. Use web/sdr.html or host/sdr_bridge.py (rtl_tcp). Limits and origin of the driver: docs/C5_RADIO.md.\n"
+            "- CHIP=c5 APP=live_sdr, rf_rx and c5_iq_probe (XIAO ESP32-C5, RAM only) tune 2096-2826 and 4730-6364 MHz, nothing else. The driver refuses the transmitter's power, clock and analog blocks. Tier 4 between 2120 and 2600.55 MHz (LTE, 5G, Bluetooth and Wi-Fi decoded), Tier 3 at 5220 and 5745 MHz. Use web/sdr.html or host/sdr_bridge.py (rtl_tcp). Limits and origin of the driver: docs/C5_RADIO.md.\n"
             "- APP=sdr_dsp_bench and APP=rf_sense use no radio. The first streams a computed signal. The second checks itself, then G starts live sensing on an ADC pin (S3 GPIO1, C3 GPIO3, classic GPIO34; at most 3.3 V) for web/sense.html. Not tried in a real room. Not for medical or safety use.\n"
             "- CRITICAL HELTEC V4.3 TRAP: Stock firmware auto-transmits LoRa near 868 MHz on boot (~every 7 s), which is licensed in the US. Never boot it unless authorized to transmit there. Instead flash APP=heltec_park (1,008 B) to hold SX1262 in reset and cut front-end power. firmware_flash enforces a safety_gate against accidental Heltec stock restores."
         ),

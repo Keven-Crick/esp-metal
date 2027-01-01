@@ -344,7 +344,7 @@ Both versions give the same results bit for bit, also at the limits of the numbe
 
 ## The receiver of the ESP32-C5 (`live_sdr`, `c5_iq_probe` and `rf_rx`, L3)
 
-One XIAO ESP32-C5, from RAM only. In all 20 streams of one session, with up to 1.92 million samples per second, no frame was lost. It received from 2096 to 2826 MHz and from 4730 to 6364 MHz, and the signals that were decoded are LTE, 5G, Bluetooth and Wi-Fi. All measurements, the limits, and where its driver comes from are in [C5_RADIO.md](C5_RADIO.md).
+One XIAO ESP32-C5, from RAM only. In all 20 streams of one session, with up to 1.92 million samples per second, no frame was lost. It tunes from 2096 to 2826 MHz and from 4730 to 6364 MHz. Signals from outside came in at 17 frequencies from 2120 to 2600.55 MHz, where LTE, 5G, Bluetooth and Wi-Fi were decoded, and at 5220 and 5745 MHz. All measurements, the limits, and where its driver comes from are in [C5_RADIO.md](C5_RADIO.md).
 
 ## Motion and breathing with computed signals (`rf_sense`, L3 and L4)
 

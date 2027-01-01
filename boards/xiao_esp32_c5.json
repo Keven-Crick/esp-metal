@@ -38,7 +38,7 @@
   "radio": {
     "antenna": "External 2.4/5 GHz antenna on the U.FL connector. The board has none of its own.",
     "front_end": "Passive Murata LFD182G45DCHD277 diplexer. No RF switch.",
-    "driver": "baremetal/c5/rf_rx.c, receive-only: 2096 to 2826 and 4730 to 6364 MHz on one board. See docs/C5_RADIO.md"
+    "driver": "baremetal/c5/rf_rx.c, receive-only, tunes 2096 to 2826 and 4730 to 6364 MHz on one board. See docs/C5_RADIO.md"
   },
   "traps": [
     "Boot images go to flash offset 0x2000. An image at 0x0 does not start.",

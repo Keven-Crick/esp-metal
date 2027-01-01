@@ -3117,7 +3117,7 @@ AIQEWErkBwAAAAAAAAQAAAAAAAAAAAAAAAAAAAAB
     if (board.program === 'live') {
       const [, why] = /^ENDED (too hot|TRANSMIT SETTING) /.exec(text) || [];
       if (text.startsWith('TUNED ')) { board.skip = 0; say(''); }
-      if (text.startsWith('REFUSED')) say(text.includes('no lock') ? 'The PLL does not lock at this frequency.' : 'live_sdr receives from 2096 to 2826 MHz and from 4730 to 6364 MHz.');
+      if (text.startsWith('REFUSED')) say(text.includes('no lock') ? 'The PLL does not lock at this frequency.' : 'live_sdr tunes from 2096 to 2826 MHz and from 4730 to 6364 MHz.');
       if (why) say(`The board has switched its radio off for good${why === 'too hot' ? ', because it is too hot' : ': a setting of its transmitter has changed'}. Load live_sdr again.`);
     }
     if (board.program === 'c5') {

@@ -92,7 +92,7 @@ node tests/test_web_slip_ebm1.mjs && node tests/shot_web.mjs
 * [Toolkit Guide](docs/TOOLKIT_GUIDE.md): full pillar map, zero-programmed-discard EDMA, QSPI/DAC, USB MCP vs ESP-Claw, and optional ELF workflow.
 * [Library API](docs/LIBRARY_API.md): C99 and C++17 entry points, EBM1 and RX-only bridge.
 * [Register anchors](docs/TRM_ZERO_SDK_ANCHORS.md): addresses, startup and download assumptions.
-* [Live receiver on the ESP32-C5](docs/C5_RADIO.md): 2096 to 2826 and 4730 to 6364 MHz, receive-only, in the browser or over rtl_tcp. [Radio evidence](docs/RF_EVIDENCE.md): what each receiver has and has not shown. Pins and traps in [boards/](boards/).
+* [Live receiver on the ESP32-C5](docs/C5_RADIO.md): tunes 2096 to 2826 and 4730 to 6364 MHz, receive-only, in the browser or over rtl_tcp. [Radio evidence](docs/RF_EVIDENCE.md): what each receiver has and has not shown. Pins and traps in [boards/](boards/).
 * [Bench results](docs/BENCH_RESULTS.md): 104-image footprints, SRAM vs PSRAM vs QSPI wire FPS, 3-chip MCP latencies, and limits.
 * [Provenance](docs/PROVENANCE.md): match the exact SHA-256 hash before citing any run.
 * `targets/<chip>.json`: capabilities of the C99 libraries, not of these images, by esptool name, e.g. [S3](targets/esp32s3.json).

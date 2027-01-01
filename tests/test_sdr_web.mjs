@@ -1223,7 +1223,7 @@ const PAGES = {
     same([await sent(), await page.evaluate('sdrApp.board.receiver.missing')], [[[4, 71], [4, 71], [2, 480000], [64, 1], [1, 5280e6 - 2 ** 32]], 0], 'live_sdr: gain and rate');
     for (const mhz of [3000, 7000]) {
       await page.set('centre', String(mhz));
-      await page.until(`document.getElementById('status').innerText === 'live_sdr receives from 2096 to 2826 MHz and from 4730 to 6364 MHz.'`, `why there is nothing at ${mhz} MHz`);
+      await page.until(`/2096 .* 2826 .* 4730 .* 6364/.test(document.getElementById('status').innerText)`, `why there is nothing at ${mhz} MHz`);
     }
     await page.set('centre', '2437');
     await page.until(hears(2437.03), 'the station again after that');
