@@ -169,8 +169,8 @@ footer { padding: 20px 0 32px; border-top: 1px solid var(--line); color: var(--m
 <body>
 <header>
   <b>esp-metal</b>
-  <a class="button" href="https://github.com/Keven-Crick/esp-metal">View on GitHub</a>
-  <a class="button" href="https://github.com/Keven-Crick/esp-metal/releases/tag/v0.1.0">v0.1.0<span>&nbsp;release</span></a>
+  <a class="button" href="https://github.com/Keven-Crick/esp-metal"><span>View on&nbsp;</span>GitHub</a>
+  <a class="button" href="https://github.com/Keven-Crick/esp-metal/releases">Releases</a>
 </header>
 
 <main>
@@ -237,7 +237,9 @@ make -C ../my-app
         <span class="f">newline</span>();
     }
 }</pre>
-<pre><span class="d"># about 4 seconds, with the compiler installed</span>
+<pre><span class="d">$</span> git clone https://github.com/Keven-Crick/esp-metal
+<span class="d">$</span> cd esp-metal
+<span class="d"># about 4 seconds, with the compiler installed</span>
 <span class="d">$</span> bash scripts/new_app.sh ../my-app \
     --chip c3 --template starter
 <span class="d">$</span> make -C ../my-app</pre>

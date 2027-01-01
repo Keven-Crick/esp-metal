@@ -1,93 +1,62 @@
 <!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->
 # Full-Silicon Zero-SDK Toolkit Guide
 
-Keven Crick. Every pillar below builds from one unified freestanding C99 and assembly source tree under [`baremetal/`](../baremetal/README.md) with `-std=c99 -nostdlib -nostdinc -ffreestanding -Wall -Wextra -Werror`, empty `nm -u`, zero `-lgcc`, and zero linked ROM API calls (`-O2` for compute/DMA pillars; `-Os` for `mcp_rpc`). Every app except `otg_stream`, which runs only from RAM, supports both `TARGET=ram` (non-destructive `--no-stub load-ram`) and `TARGET=flash` (starts on its own after a reset, from `0x0`, `0x1000` or `0x2000` depending on the chip).
+Sections 8 to 11 show how to use the parts that need more than their header: two cores, vector instructions, radio filters and motion sensing. Sections 1 to 7 say in short what the demo programs do, and where to read on.
 
-Verification levels follow the strict per-hash scale in [BENCH_RESULTS.md](BENCH_RESULTS.md) and [PROVENANCE.md](PROVENANCE.md): **L2** built and host-checked only, **L3** run on one device, from RAM with `0` changed flash bytes or with a single flash boot, **L4** repeated independent flash hard resets on one device, **L5** reproduced across multiple boards. Never transfer a verification level across chips, modes, or modified binaries. Read [DISCLAIMER.md](../DISCLAIMER.md) before touching hardware.
+* **Your own program:** [what is ready to call](DEVELOPER_CAPABILITIES.md), on which chips, and what is missing
+* **The programs here:** [all of them](../baremetal/README.md) with their chips and how they start, and [the files behind each part](../baremetal/PILLARS.md)
+* **Evidence:** [results](BENCH_RESULTS.md) and the [level of each image](PROVENANCE.md). Never carry a level over to another chip, mode or build
+
+All commands run from the root of this repo. Read [DISCLAIMER.md](../DISCLAIMER.md) before you connect anything.
 
 ## 1. Scientific Instruments & Zero-Programmed-Discard `40 MHz` EDMA (`APP=sci_instrument`, `APP=edma40_zero_discard`)
 
-* **Zero-Programmed-Discard `40 MHz x 8` Flash-XIP & Hybrid SRAM->OPI-PSRAM GDMA (`baremetal/apps/edma40_zero_discard_main.c`, `baremetal/sci/zero_discard_{audit,xip}.{c,h}`, S3):** Retires the `8,192`-sample (`204.8 us`) startup discard prefix with zero programmed GDMA discard (`disc=0`) via two verified mechanisms on ESP32-S3:
-  1. **IRAM-quiesced Flash-XIP orchestration:** Outer loop runs from Flash XIP (`0x42008774`, touching Flash `.xconst` at `0x3c00a000`) while `.iram1`-pinned capture parks `CPU1` in IRAM, masks interrupts (`RSIL 15`), waits for `EXTMEM` and `SPI0` idle (`32` consecutive polls), and captures `1 MiB`/`4 MiB` at `39.9989-39.9998 MB/s` (`60/60` trials = `150 MiB`, `icm=ica=dfm=dpm=0`, `0` guard errors from byte `0`, `0` interior width errors after each lane's first observed transition).
-  2. **Single-chain Hybrid Internal-SRAM Lead-In -> `80 MHz DDR` OPI-PSRAM GDMA:** Chains internal-DRAM descriptors (`8-32 KiB`, `204.8-819.2 us`, zero `SPI0` traffic) directly into external `80 MHz DDR` OPI-PSRAM descriptors (`1-4 MiB`) in one contiguous GDMA RX chain, achieving `0` guard errors from byte `0`, `0` interior width errors after each lane's first observed transition, and a `0`-error SRAM->OPI-PSRAM boundary seam (`16/16` 1-sample seam-drop negative controls caught) even while live `150 us` `CPU1` `SPI0` bursts or `116` `40 MHz DIO` Flash ICache misses fire at `VSYNC=1` (`82/82` clean trials > `172 MiB`), alongside honest physical cliff runs whenever contention outlasts the SRAM lead-in.
-  * **Exact measurement boundary:** Internal `LEDC` -> `GPIO` matrix loopback verifies internal `LCD_CAM + GDMA + SRAM + OPI-PSRAM + SPI0` timing and bus arbitration only, not external pad qualification. Because `LEDC` is free-running and `zero_discard_audit.c` checks guard bits from byte `0` and pulse widths after each lane's first observed transition, this proves **zero programmed GDMA discard (`disc=0`) and clean captured interior/seam timing**, explicitly distinct from independently VSYNC-phase-anchored absolute first-sample alignment.
-* **Legacy Discard-Prefix Instruments (`baremetal/sci/edma40.c`, `la_rle.c`, `freq_cnt.c`, `sar_scope.c`, S3 & C3):** Preserves the earlier `8,192`-sample (`204.8 us`) startup-discard `40 MHz` cure (`edma40.c`), 8-channel `PIE` 128-bit SIMD RLE logic analyzer (`10/20 MHz`), `16 MHz` `SYSTIMER` gated `PCNT`/GPIO frequency counter, and `50 kS/s` `APB_SARADC + GDMA` oscilloscope (`APP=sci_instrument`).
+`edma40_zero_discard` records eight lanes at 40 MHz into the PSRAM of an ESP32-S3, and keeps the capture from its first byte on. Flash and PSRAM share a bus, so flash traffic at the start can break such a capture. There are two ways around that:
 
-```bash
-make -C baremetal CHIP=s3 APP=edma40_zero_discard TARGET=flash
-```
+* **Keep the bus quiet.** The capture code runs from internal RAM, with the other core parked and interrupts masked, and begins when the bus and the cache are idle.
+* **Begin in internal RAM.** One DMA chain fills up to 32 KiB there and goes on in PSRAM. That works even if the other core uses the flash, as long as it is done before the internal part is full.
+
+[Results and limits](BENCH_RESULTS.md#zero-programmed-discard-40-mhz-x-8-xip--hybrid-sram-opi-psram-gdma-edma40_zero_discard-l3--l4): the signals came from the chip's own timers, so this says nothing about external pins, and the first sample is not aligned with a trigger. The older `sci_instrument` drops the first 8,192 samples instead. It also has a logic analyzer with run-length encoding at 10 and 20 MHz, a frequency counter, and an ADC scope at 50,000 samples per second.
 
 ## 2. Gaming, Graphics, Physical QSPI Display & Polyphonic Audio (`APP=gfx_bench`, `gfx_amoled18`, `audio_i2c`, `dac_audio`, `toolkit_stress`)
 
-* **RGB565 Rasterizer & PIE 128-Bit SIMD (`baremetal/gfx/`):** Portable C99 scalar core (`fill`, `blit_opaque`, `blit_colorkey`, bit-exact 50/50 `blend50`, `bswap16`, clipped tilemap, `8x8` ASCII font) paired with ESP32-S3 Xtensa `PIE` 128-bit SIMD span kernels (`gfx_pie_s3.S`), including in-place `ee.vunzip.8` + `ee.vzip.8` `bswap16` (`540.80 MPix/s`, `15.781x` over scalar) and `fill` (`900.94 MPix/s` in-SRAM at `368x32` x 8).
-* **Three Distinct Display Regimes (Never Conflated):**
-  1. **In-memory internal-SRAM `PIE` kernels:** `900.94 MPix/s` `fill`, `540.80 MPix/s` `bswap16`, full `368x448` game scene `4.716 ms` (`212.04 FPS`) in internal SRAM only.
-  2. **Full-frame `8 MiB` OPI PSRAM double buffers (`toolkit_stress`):** Direct multi-layer PSRAM rendering saturates the `32 KiB` DCache (`52.39 FPS` @ `320x480`, `48.95 FPS` @ `368x448`, `1.014x-1.016x` PIE vs scalar); 16-row internal-SRAM strip compositing committed once per strip into full-frame PSRAM double buffers reaches `73.95 FPS` (`320x480`) and `69.66 FPS` (`368x448`) including DCache writeback (`0` pixel mismatches).
-  3. **True physical 4-wire `CO5300` QSPI wire (`gfx_amoled18`, `GPSPI2 + GDMA`, `PLL_CLK_80M`):** Dual-core overlapped ping-pong (`CPU1 PIE || CPU0 GDMA`, `368x448` = `329,728 B/frame`, `1 us` CPU0 wait, `0` GDMA errors across `1,044` transfers/boot, OLED `DISPOFF` + `SLPIN` thermal shutdown before `DONE`): **`30.14 FPS`** @ `20 MHz` (`9.938 MB/s`), **`60.13 FPS`** @ `40 MHz` (`19.825 MB/s`), and **`119.60 FPS`** @ `80 MHz` (**`39.436 MB/s` = `98.59%` of `40 MB/s` ceiling**). Electrical/GDMA wire throughput and live `6/6` `I2C0` slaves (`CST820`, `ES8311`, `TCA9554`, `AXP2101`, `PCF85063`, `QMI8658`) verified on silicon; no camera/eye inspection of pixels on glass.
-* **Polyphonic Audio (`baremetal/audio/`):** 4-voice fixed-point synthesizer (`SINE`, `SQUARE`, `TRIANGLE`, 16-bit `LFSR` noise + `ADSR`, cross-ISA bit-identical PCM `CRC-32C = 0xc20dc191`), `S3`/`C3` 1-pin `SDM` and `I2S0 + GDMA` CH1 stereo TX (`16 kHz`), plus classic ESP32 (`LX6`) 8-bit `DAC1` (`GPIO25`) driven by a `TG0/T0` level-2 assembly ISR (`16 kHz` / `8 kHz`, `0` underruns, `512/512` live `RTC_IO_PAD_DAC1[26:19]` hardware readbacks matching expected synth CRC `0x1d9c41f0`, muted midpoint `0x80` negative control, no oscilloscope/speaker check).
+To build something of your own, start with the template `game_2d`, `gfx_display` or `synth_audio`.
 
-```bash
-make -C baremetal CHIP=s3 APP=gfx_amoled18 TARGET=flash
-```
-
-To build something of your own from these parts, start with the template `game_2d`, `gfx_display` or `synth_audio`. [What you can build on](DEVELOPER_CAPABILITIES.md) says which parts are ready and what is missing.
+* **Synthesizer:** four voices of sine, square, triangle or noise, each with its own envelope. S3, C3 and classic ESP32 compute the same samples, and play them through I2S or a single pin (S3, C3) or the 8-bit DAC on GPIO25 (classic ESP32). [Calls](../baremetal/audio/ebm_audio.h)
+* **Drawing:** RGB565, with 128-bit SIMD on the S3 and the same pixels in plain C. [Calls](../baremetal/gfx/ebm_gfx.h)
+* **A full picture in PSRAM:** draw strips of 16 rows in internal RAM and copy each of them once. Drawing into PSRAM directly is slower, because the cache has only 32 KiB.
+* **Three speeds, never to be mixed up:** drawing in internal RAM, drawing into PSRAM, and sending to a display. [All three](BENCH_RESULTS.md#side-by-side-graphics--display-throughput-sram-pie-vs-opi-psram-double-buffers-vs-physical-co5300-4-wire-qspi)
+* **Not shown:** nobody has looked at a picture or listened to a sound yet.
 
 ## 3. Interactive USB/UART MCP Hardware RPC & Static Web Console (`APP=mcp_rpc`, `host/mcp_server.py`, `web/`)
 
-* **Ultra-Tiny Zero-SDK RPC Firmware (`baremetal/apps/mcp_rpc_main.c`, `drivers/mcp_rpc_core.{c,h}`):** Compiles for ESP32-S3 (`15,472 B` RAM / `20,544 B` flash), ESP32-C3 (`14,192 B` / `20,544 B`), and classic ESP32 (`13,872 B` / `20,544 B`) with zero PSRAM, zero Wi-Fi/RF TX, and silicon-enforced protected-pin allowlists blocking USB, SPI flash, UART0, strapping, and input-only pins.
-* **Pure-Stdlib MCP Server (`host/mcp_server.py`):** Zero external pip dependencies on POSIX (`termios` + `select`). Exposes 7 JSON-RPC 2.0 stdio tools (`esp_whoami`, `esp_temp`, `esp_gpio`, `esp_pwm`, `esp_adc`, `esp_i2c_scan`, `esp_scope`) with fail-closed `EBM1` CRC-32C verification. Physically verified (`L3` RAM + `2x L4` flash boots after a hard reset) across **all three chip families (`ESP32-S3`, `ESP32-C3`, and classic `ESP32 LX6`)**.
-* **ADC readings of this server are raw 12-bit codes, not volts.** In a program of your own, [ebm_adc_read_mv()](../baremetal/drivers/ebm_adc.h) gives millivolts. The ADC of all chips but the classic ESP32 needs a start value that the factory stored in the eFuses. It is different for each chip: 2,206 and 2,225 on our two XIAO ESP32-S3. **Every zero-SDK program that measures with the ADC sets it,** as ESP-IDF does. Without it, 0 V reads about 1,960 on the S3, 1,680 on the C3 and 1,990 on the C5, and the readings reach 4,095 too early. With it, a pulled-down pin reads 0 or 1 on the S3, up to 7 on the C3 and up to 17 on the C5. The programs for ESP32-C6 and ESP32-P4 set it too, but have not run on a board.
-* **`esp_scope` takes up to 4,096 samples at 10,000 to 83,333 per second** and reports the rate that the timer really had. [Above that the ADC gives wrong values without an error](BENCH_RESULTS.md#what-happens-above-83333-samples-per-second). The same program is behind the [oscilloscope in the browser](BROWSER_SCOPE.md). To measure for longer without gaps, use [`live_scope`](BROWSER_SCOPE.md#without-gaps-live_scope) on an S3.
-* **Web console (`web/index.html`):** an [oscilloscope in the browser](BROWSER_SCOPE.md) for the XIAO ESP32-S3. It opens from disk or any static server, without a build step and without a request to another server. It decodes the `EBM1` captures itself and shows the signal, its pulse widths, the spectrum and the upper ADC bits (D11-D4). Under **Advanced** it loads your own images. Its loader for the chip's ROM is checked against a simulated ROM and against what `esptool` sends ([test](../tests/test_web_slip_ebm1.mjs)). From Chrome on Linux it has loaded a classic ESP32, a XIAO ESP32-S3, an ESP32-C3 and a XIAO ESP32-C5, from RAM and to flash ([details](BENCH_RESULTS.md#loading-a-board-from-chrome)).
-* **Logic analyzer (`web/logic.html`):** a page of its own for recordings of eight digital lines, such as the bursts of `edma40_zero_discard`. It measures every pulse and marks the odd ones, reads SPI, I2C and UART, and writes VCD files for other programs. It opens from disk and needs no board. It does not record by itself ([test](../tests/test_logic_web.mjs)).
-* **Honest Comparison With `espressif/esp-claw` (commit `497c316a`, read 2026-12-30, not run here):** The two projects solve different problems. `esp-claw` runs an autonomous AI agent (plus scripting, chat apps, Wi-Fi, displays, audio, and automation, and a separate network MCP app) directly on-device using ESP-IDF + Rust + Lua, targeting S3/P4/C5/S31 with `8 MB` flash and `8 MB` PSRAM (and typically an API key on-device, though custom endpoints and one keyless trial board exist). `esp-metal` (`APP=mcp_rpc`) is strictly a host-tethered USB/UART bench instrument with 7 fixed tools: it does nothing standalone without a host computer, but runs in `<= 20.5 KiB` flash (or zero flash in RAM mode), requires zero PSRAM, keeps zero credentials on silicon, works on `$3` `ESP32-C3` and classic `ESP32` alongside `S3`, and has zero SDK/RTOS dependencies.
+`mcp_rpc` is the program on the board behind two tools: the [MCP server](MCP.md) for AI agents and the [oscilloscope in the browser](BROWSER_SCOPE.md). It needs no PSRAM and refuses the pins of USB, flash, UART0 and start-up. [web/logic.html](../web/logic.html) opens recordings of eight lines, such as those of `edma40_zero_discard`, without a board.
 
-```bash
-make -C baremetal CHIP=esp32 APP=mcp_rpc TARGET=ram
-```
-
-```bash
-python3 -B host/mcp_server.py --port "$PORT"
-```
+**Its ADC readings are raw 12-bit codes, not volts.** In a program of your own, [ebm_adc_read_mv()](../baremetal/drivers/ebm_adc.h) gives millivolts. [Traps of the ADC](CAPTURE_TIMING.md#adc-traps-of-the-esp32-s3-and-esp32-c3)
 
 ## 4. Control, Robotics, Security, Industrial Buses & Stress (`APP=dsp_rmt`, `sec_bus`, `toolkit_stress`)
 
-* **Q15 FFT & OS-Free Dual-Core Live Spectrum (`baremetal/dsp/`, `drivers/sar_adc_dma.c`, S3 & C3):** Radix-2 DIT Q15 FFT (`N=256`, `N=1024`) with zero-preserving bias-cancelled S3 `PIE` 128-bit SIMD matching portable scalar C99 at `0` LSB difference across Xtensa and RISC-V (`76.90 dB` SFDR vs float).
-* **Pulse & Motor Control (`rmt_hw.c`, `mcpwm_hw.c`):** Register-direct `RMT` TX->RX (`1 MHz` NEC IR, `40/10 MHz` WS2812B) and `MCPWM0` (`50 Hz` servo, `20 kHz` complementary H-bridge with `1.0 us` dead-time, `80 MHz` `CAP0`/`CAP1`).
-* **Hardware Crypto, TRNG, Buses & Warm-Reset Persistence (`crypto_hw.c`, `twai_hw.c`, `spi_uart_loop.c`, `i2c_master.c`, `rtc_persist.c`):** Hardware `AES-256` (FIPS-197 C.3 KAT + `64 KiB` CTR) and `SHA-256` (FIPS-180-4), RF-free `TRNG` basic health sampler (**not** NIST SP 800-90B or FIPS 140-3 certified), `TWAI` CAN 2.0B (`500 kbps` / `1 Mbps`), `10/20/40 MHz` `GPSPI2 + GDMA`, `2 Mbps` `UART1`, fail-closed `I2C0` master, and CRC-32C `RTC_FAST_MEM` warm-reset persistence.
-* **Concurrent Full-Silicon Stress (`APP=toolkit_stress`):** Simultaneous 3-channel GDMA (`CH0 GPSPI2` + `CH1 I2S0` + `CH2 APB_SARADC`) + `TG0/T0` `1 kHz` IRQ + HW crypto + `TWAI` + `RMT` + `MCPWM0`/`UART1` + `I2C0` in one window with zero DMA collisions, paired on S3 with full-frame `8 MiB` OPI PSRAM double-buffered `PIE` rendering and `MR8[2:0]=5` handoff.
-* **Strictly Passive Radio Inspection (`baremetal/radio/`):** Zero RF TX registers touched (`tx_touched=0`). Measures `TIMG0` clock calibration, raw `TSENS` interlock, uncalibrated `SAR ADC1` noise floor (including classic `ESP32` Hall/LNA disable + `CH5` weak mid-rail bias), and RX-only capture ring validation.
+These programs test FFT, RMT, MCPWM, hardware crypto, CAN, SPI, UART and RTC memory, with signals that are looped back inside the chip. `toolkit_stress` runs three DMA channels and most of them at once. [Results](BENCH_RESULTS.md#simultaneous-3-channel-gdma-stress--other-verified-pillars)
+
+[DEVELOPER_CAPABILITIES.md](DEVELOPER_CAPABILITIES.md) says which of them you can call, and which only run in a self-test. The random numbers passed a basic health check and are not certified for anything.
 
 ## 5. Accelerators: Lossless Codec, Two Cores, Pulse Counter and RSA (`APP=accel_suite`)
 
-* **Lossless sample codec (`usb/src/iq_codec_*.c`, `baremetal/dsp/codec_pie_s3.S`; S3, C3, classic ESP32):** Delta-Rice coding of 16-bit samples. On the S3 the predictor uses PIE SIMD and is `6.34x` faster, but the scalar bit writer limits the whole encoder to `1.18x`. `ebm_rice_encode` writes the same bytes about three times faster, and `APP=capture_stream` sends them [up to 4.9 times faster](USB_THROUGHPUT.md#lossless-capture-on-the-esp32-s3), depending on the PC.
-* **Two cores (`drivers/smp_ipc.{c,h}`, `smp_ipc_asm.S`; S3, classic ESP32):** interrupts between the cores with a round trip under 1 us, atomic counters with `S32C1I`, and a two-core speed test. On the classic ESP32 the second core runs a copy of the code in the other SRAM bank, because both cores fetching from one bank slow each other down.
-* **Pulse counter (`drivers/pcnt_hw.{c,h}`; S3, classic ESP32):** 4x quadrature decoding, a threshold interrupt and the hardware glitch filter.
-* **RSA (`drivers/rsa_mpi_hw.{c,h}`; S3, C3, classic ESP32):** modular exponentiation up to 2,048 bits. Keep the precomputed `R^2` value with the key: computing it for a single operation can cost more than the hardware saves. On the classic ESP32, software is faster for the common public exponent 65537.
+* **Lossless codec:** in a program of your own, take [capture_stream.h](../baremetal/drivers/capture_stream.h). Its encoder is [newer and faster](USB_THROUGHPUT.md#lossless-capture-on-the-esp32-s3).
+* **RSA:** keep the precomputed `R^2` with the key. Computing it for a single operation can cost more than the hardware saves. On the classic ESP32, software is faster for the common public exponent 65537.
+* **Two cores:** see [section 8](#8-two-cores-at-full-speed-on-the-classic-esp32-ebm_sram0-appsplit_bank).
 
-[Measured results and limits](BENCH_RESULTS.md#accelerator-suite-accel_suite-l3-and-l4).
-
-```bash
-make -C baremetal CHIP=s3 APP=accel_suite TARGET=ram
-```
+[Results and limits](BENCH_RESULTS.md#accelerator-suite-accel_suite-l3-and-l4)
 
 ## 6. ESP32-C5 Bring-Up and SX1262 Receiver (`CHIP=c5`, `APP=sx1262_rx`)
 
-* **ESP32-C5 (`baremetal/c5/`, Seeed XIAO ESP32-C5):** `APP=bringup` checks clocks, memory, flash mapping and basic peripherals. It prints `Send G to start`, waits for an ASCII `G` and needs the byte `0x06` after each framed packet. The [receiver for 2.4 and 5 GHz](C5_RADIO.md) has its own programs: `live_sdr`, `rf_rx` and `c5_iq_probe`.
-* **SX1262 (`drivers/sx1262_rx.{c,h}`, Heltec WiFi LoRa 32 V4.3):** a receive-only driver under 7 KiB over SPI and DMA, with frequency, RSSI and LoRa listening functions. The app also overwrites and checks the board's 2 MiB PSRAM (`drivers/quad_psram.{c,h}`).
-* **Limits:** the SX1262 locks far outside its data sheet range, but no signal has been decoded. Read [what the radio measurements show](RF_EVIDENCE.md) before you rely on it. The receiver of the ESP32-C5 has its [own page](C5_RADIO.md), with its limits and where its driver comes from. Pins and traps for both boards are in [boards/](../boards/).
+`bringup` checks a XIAO ESP32-C5 without its radio. The [receivers for 2.4 and 5 GHz](C5_RADIO.md) have their own page, with their limits and where their driver comes from.
 
-```bash
-make -C baremetal CHIP=c5 APP=bringup TARGET=ram
-```
-
-```bash
-make -C baremetal CHIP=s3 APP=sx1262_rx TARGET=ram
-```
+`sx1262_rx` tests the receive-only [driver](../baremetal/drivers/sx1262_rx.h) for the SX1262 of a Heltec WiFi LoRa 32 V4.3. That chip locks far outside its data sheet range, but has received no outside signal yet: read [what the radio measurements show](RF_EVIDENCE.md) before you rely on it. Pins and traps of both boards are in [boards/](../boards/).
 
 ## 7. Optional Standalone ELF / Hardware-Debug Workflow (Zero Dependencies)
 
-`esp-metal` is 100% standalone (GNU Make, Python 3, Espressif GCC). Every build emits `.elf`, `.map`, `.nm`, `.size`, `.readelf`, `.asm`, and `.json` alongside `.bin`, plus canonical `WHO1` (`host/bench.py whoami --json`) and CRC-32C `EBM1` streams (`host/ebm_stream.py`). External ELF/PC-to-source debuggers (such as [`Keven-Crick/hardwire`](https://github.com/Keven-Crick/hardwire)) can optionally consume these standard artifacts directly without adding any dependency to this repository.
+Each build also leaves `.elf`, `.map`, `.nm`, `.size`, `.readelf`, `.asm` and `.json` beside the `.bin`. A debugger, or a tool such as [Hardwire](https://github.com/Keven-Crick/hardwire), can use them. Nothing here depends on one.
 
 ## 8. Two Cores at Full Speed on the Classic ESP32 (`EBM_SRAM0`, `APP=split_bank`)
 
@@ -100,11 +69,7 @@ static u32 filter(u32 first, u32 last) { /* your code */ }                      
 EBM_SRAM0 static u32 filter_core1(u32 first, u32 last) { return filter(first, last); }  /* SRAM0, core 1 */
 ```
 
-The boot ROM loads both, so nothing is copied at run time. [split_bank_main.c](../baremetal/apps/split_bank_main.c) is a complete example that also starts the second core:
-
-```bash
-make -C baremetal CHIP=esp32 APP=split_bank TARGET=ram
-```
+The boot ROM loads both, so nothing is copied at run time. [split_bank_main.c](../baremetal/apps/split_bank_main.c) is a complete example that also starts the second core. Build it with `make -C baremetal CHIP=esp32 APP=split_bank TARGET=ram`:
 
 ```text
 one core                 21375 us
@@ -137,8 +102,6 @@ two cores, a bank each   10688 us, same result
 * **What stays:** constants, variables and stacks are in data RAM. SRAM0 only allows access to whole 32-bit words.
 * **Not measured:** 240 MHz, other boards and other chip revisions. On other chips the macro does nothing.
 
-The hashes and levels of the four images are in [PROVENANCE.md](PROVENANCE.md#current-image-sha-256-hashes).
-
 ## 9. Vector DSP Kernels on the ESP32-S3 (`dsp/pie_kernels.h`, `APP=pie_dsp_bench`)
 
 Four building blocks that use the 128-bit vector instructions of the S3: dot product, Q15 FIR filter, squared magnitude of complex samples, and Q15 window. Each has a plain C version with exactly the same results.
@@ -155,29 +118,9 @@ ebm_pie_fir_q15(x, h, y, 256u, 64u); /* 256 outputs, 64 taps */
 
 They are [3.6 to 29 times faster](BENCH_RESULTS.md#vector-dsp-kernels-pie_dsp_bench-l3-and-l4) than the plain C versions. [pie_kernels.h](../baremetal/dsp/pie_kernels.h) says which alignment the fast path needs and what it reads.
 
-```bash
-make -C baremetal CHIP=s3 APP=pie_dsp_bench TARGET=ram
-```
-
 ## 10. Software Radio (`dsp/sdr_decim.h`, `APP=sdr_dsp_bench`)
 
-A receiver delivers millions of I/Q samples per second, far more than fits through USB. This filter turns 8 or 16 million per second into 100,000 to 500,000. The middle 80% of the new band is usable: it is flat within 0.1 dB, and signals from outside are at least 55 dB weaker there. **No receiver feeds it yet.** The program computes an FM station itself, at 100 MHz with a tone of 1,250 Hz. To receive something real, use [`live_sdr`](C5_RADIO.md#the-live-receiver) on an ESP32-C5. It works with the same script.
-
-```bash
-make -C baremetal CHIP=s3 APP=sdr_dsp_bench TARGET=ram
-esptool --chip esp32s3 --port "$PORT" --no-stub --after no-reset load-ram baremetal/build/ebm_s3_sdr_dsp_bench_ram.bin
-python3 -B host/sdr_bridge.py serve --port "$PORT"
-```
-
-The last command waits at `127.0.0.1:1234` for a program that speaks rtl_tcp, such as SDR++ or GQRX. Those two have not been tried yet. From a real XIAO ESP32-S3 to a test client of our own, [every sample arrived](BENCH_RESULTS.md#software-radio-with-a-computed-signal-sdr_dsp_bench-l3-and-l4).
-
-To check a board instead, send it a single ASCII `G`, save everything up to the line that begins with `DONE=`, about 10 MB, and let the same script judge it. This is how the [results](BENCH_RESULTS.md#software-radio-with-a-computed-signal-sdr_dsp_bench-l3-and-l4) were made:
-
-```bash
-python3 -B host/sdr_bridge.py report RUN.raw
-```
-
-In your own program:
+A receiver delivers millions of I/Q samples per second, far more than fits through USB. This filter turns 8 or 16 million per second into 100,000 to 500,000. The middle 80% of the new band is usable: it is flat within 0.1 dB, and signals from outside are at least 55 dB weaker there. In your own program:
 
 ```c
 #include "pie_kernels.h"
@@ -194,11 +137,23 @@ u32 n = ebm_pie_sdr_decim(&radio, in, 6400u, iq);                   /* n samples
 
 On the S3 this uses the vector instructions, on the other chips it is plain C with the same results. [sdr_decim.h](../baremetal/dsp/sdr_decim.h) lists the rates and formats.
 
+**No receiver feeds it yet.** `sdr_dsp_bench` computes an FM station itself, at 100 MHz with a tone of 1,250 Hz. To receive something real, use [`live_sdr`](C5_RADIO.md#the-live-receiver) on an ESP32-C5. It works with the same script:
+
+```bash
+make -C baremetal CHIP=s3 APP=sdr_dsp_bench TARGET=ram
+esptool --chip esp32s3 --port "$PORT" --no-stub --after no-reset load-ram baremetal/build/ebm_s3_sdr_dsp_bench_ram.bin
+python3 -B host/sdr_bridge.py serve --port "$PORT"
+```
+
+The last command waits at `127.0.0.1:1234` for a program that speaks `rtl_tcp`. SDR++ and GQRX have not been tried yet, but [every sample arrived](BENCH_RESULTS.md#software-radio-with-a-computed-signal-sdr_dsp_bench-l3-and-l4) at a test client of our own.
+
+To repeat those results, send the board a single ASCII `G` instead, save everything up to the line that begins with `DONE=`, about 10 MB, and run `python3 -B host/sdr_bridge.py report RUN.raw`.
+
 ## 11. Motion and Breathing (`dsp/rf_sense.h`, `APP=rf_sense`)
 
-This program watches how one signal changes and reports twice per second: `QUIET`, `MOVING`, `IMPACT_SPIKE`, or `PRESENT_STILL` with a breathing rate. [rf_sense.h](../baremetal/dsp/rf_sense.h) says what each state means and what it does not. **Nobody has tried it in a real room yet, and it is not for medical or safety use.**
+This program watches how one signal changes and reports twice per second: `QUIET`, `MOVING`, `IMPACT_SPIKE`, or `PRESENT_STILL` with a breathing rate. [rf_sense.h](../baremetal/dsp/rf_sense.h) says what each state means and what it does not. **It has only worked with [computed signals](BENCH_RESULTS.md#motion-and-breathing-with-computed-signals-rf_sense-l3-and-l4). Nobody has tried it in a real room yet, and it is not for medical or safety use.**
 
-These images have no Wi-Fi. Connect a sensor whose output changes with the room, such as a radar module or an envelope detector. The pin must never see more than 3.3 V:
+Connect a sensor whose output changes with the room, such as a radar module or an envelope detector. The pin must never see more than 3.3 V:
 
 | Chip | Pin | Range |
 |---|---|---|
@@ -214,7 +169,7 @@ stty -F "$PORT" min 1
 
 The last line is only for Linux. Without it, Chrome loses the port at once, because of a setting that esptool leaves behind.
 
-The program first checks itself with computed signals ([results](BENCH_RESULTS.md#motion-and-breathing-with-computed-signals-rf_sense-l3-and-l4)). Then open [web/sense.html](../web/sense.html) in Chrome or Edge, press **Connect board** and **Start**. Keep the room still for the first 3 seconds, because that is when it learns the noise. A breathing rate needs 38 seconds without motion. Without the page, `G` starts it and any other byte stops it, and each report is one line that begins with `SENSE1`. The page has been used with a real XIAO ESP32-S3, in Chrome on Linux. On the ESP32-C5 the program only checks itself.
+Then open [web/sense.html](../web/sense.html) in Chrome, press **Connect board** and **Start**. Keep the room still for the first 3 seconds, because that is when it learns the noise. A breathing rate needs 38 seconds without motion. Without the page, `G` starts it and any other byte stops it, and each report is one line that begins with `SENSE1`. On the ESP32-C5 the program only checks itself.
 
 In your own program, feed it one number at a time:
 

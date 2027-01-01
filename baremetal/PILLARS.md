@@ -1,31 +1,25 @@
 <!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->
-# Zero-SDK Bare-Metal Pillars
+# Module map
 
-All pillars under `baremetal/` build freestanding (`-std=c99 -nostdlib -nostdinc -ffreestanding -Wall -Wextra -Werror`) on top of the dual-mode `core/` startup (`c5/` on the ESP32-C5) without ESP-IDF, Arduino, FreeRTOS, `libgcc`, or linked ROM API calls.
+Which files are behind each part, and which [programs](README.md) run them. For the functions that your own program can call, their chips and their evidence, see [what is ready to call](../docs/DEVELOPER_CAPABILITIES.md). Everything builds without an SDK on the start-up code in `core/`, or in `c5/`, `c6/` and `p4/`.
 
-Check per-hash `L2`/`L3`/`L4`/`L5` verification tiers in [BENCH_RESULTS.md](../docs/BENCH_RESULTS.md) and [PROVENANCE.md](../docs/PROVENANCE.md) before citing any binary as silicon-verified. Read [DISCLAIMER.md](../DISCLAIMER.md) before flashing or connecting peripherals.
-
-## Module Map
-
-* **Scientific Instruments & Zero-Programmed-Discard EDMA (`sci/`, `drivers/opi_psram.c`):** `40 MHz x 8` Direct-EDMA OPI PSRAM capture with `8,192`-sample discard prefix (`APP=sci_instrument`), zero-programmed-discard (`disc=0`) IRAM-quiesced Flash XIP & hybrid SRAM->OPI-PSRAM GDMA chain (`APP=edma40_zero_discard`, verifying byte-`0` guard bits, `0` interior width errors after each lane's first observed transition, and `0`-error SRAM->PSRAM seam; distinct from VSYNC-phase-anchored absolute first-sample alignment), 8-channel `PIE` SIMD RLE logic analyzer, `PCNT`/`SYSTIMER` frequency counter, and `50 kS/s` `APB_SARADC + GDMA` oscilloscope.
-* **Graphics & Display (`gfx/`, `drivers/spi_display.c`, `drivers/qspi_display.c`):** Portable C99 RGB565 core + ESP32-S3 `PIE` 128-bit SIMD span kernels (`fill`, `blit_opaque`, `blit_colorkey`, bit-exact `blend50`, `bswap16`, tilemap, `8x8` font), double-buffered SRAM strip and full-frame OPI PSRAM rendering, plus 1-wire SPI and 4-wire `20/40/80 MHz` QSPI `GPSPI2 + GDMA` dual-core ping-pong display drivers with OLED `SLPIN` thermal shutdown (`APP=gfx_bench`, `gfx_amoled18`, `toolkit_stress`). `gfx/screen.c` draws one strip while DMA sends the one before, on a single core (templates `game_2d` and `gfx_display`, `L3` without a display).
-* **Audio (`audio/`):** 4-voice fixed-point polyphonic synth (`SINE`/`SQUARE`/`TRIANGLE`/`LFSR` + `ADSR`), `S3`/`C3` 1-pin `SDM` and `I2S0 + GDMA` CH1 stereo TX, plus classic ESP32 (`LX6`) 8-bit `DAC1` (`GPIO25`) + `TG0/T0` level-2 assembly ISR (`16/8 kHz`) with live `RTC_IO_PAD_DAC1[26:19]` readback trace (`APP=audio_i2c`, `dac_audio`, `gfx_bench`, `toolkit_stress`). `ebm_i2s_ring_start()` plays without an end (template `synth_audio`, `L3` without an amplifier).
-* **DSP, Pulse & Motor Control (`dsp/`, `drivers/sar_adc_dma.c`, `rmt_hw.c`, `mcpwm_hw.c`):** Q15 Radix-2 DIT FFT (scalar + S3 `PIE` 128-bit SIMD), OS-free dual-core live `APB_SARADC -> SPSC -> CPU1 PIE FFT` pipeline, `RMT` NEC IR / WS2812B TX->RX engine, and `MCPWM0` `50 Hz` servo + `20 kHz` dead-time H-bridge + `CAP0`/`CAP1` (`APP=dsp_rmt`).
-* **Analog pins and PWM to call (`drivers/ebm_adc.c`, `drivers/ebm_pwm.c`):** for programs of your own on the S3, C3 and classic ESP32. Single readings in millivolts, samples without a gap through GDMA channel 2 (S3, C3), and up to eight PWM channels from `LEDC` (six on the C3). `bench/firmware/adc_pwm_main.c` checks both on a real board.
-* **Security, Industrial Buses & Persistence (`drivers/crypto_hw.c`, `twai_hw.c`, `spi_uart_loop.c`, `i2c_master.c`, `i2c_devices.c`, `rtc_persist.c`):** Hardware `AES-256` & `SHA-256`, RF-free `TRNG` health sampler (not NIST SP 800-90B certified), `TWAI` CAN 2.0B (`500 kbps` / `1 Mbps`), full-duplex `10/20/40 MHz` `GPSPI2 + GDMA`, `115.2k`/`921.6k`/`2 Mbps` `UART1`, fail-closed `I2C0` master + accessory ID probes (`CST820`, `ES8311`, `TCA9554`, `AXP2101`, `PCF85063`, `QMI8658`), and `RTC_FAST_MEM` warm-reset persistence + `WAITI`/`WFI` wake (`APP=sec_bus`, `toolkit_stress`).
-* **Interactive USB/UART MCP Hardware RPC (`apps/mcp_rpc_main.c`, `drivers/mcp_rpc_core.c`):** 7-tool newline-delimited JSON-RPC firmware (`whoami`, `temp`, `gpio`, `pwm`, `adc`, `i2c_scan`, `scope`) with silicon-enforced protected-pin allowlists, `EBM1` CRC-32C waveform streaming, and zero PSRAM across `s3`, `c3`, and `esp32` (`APP=mcp_rpc`), paired with pure-stdlib [host/mcp_server.py](../host/mcp_server.py) and static browser console [web/index.html](../web/index.html).
-* **Accelerators (`dsp/codec_pie_s3.S`, `drivers/smp_ipc.c`, `pcnt_hw.c`, `rsa_mpi_hw.c`, `../usb/src/iq_codec_*.c`):** lossless 16-bit sample codec with S3 `PIE` prediction, interrupts and `S32C1I` atomics between two cores, `PCNT` quadrature, threshold and glitch filter, and hardware RSA up to 2,048 bits next to a plain C version (`APP=accel_suite`).
-* **Lossless capture (`drivers/capture_stream.c`, `usb_packets.c`, `crc32c.c`, `dsp/rice_pie_s3.S`, `../usb/src/iq_codec_rice.c`):** samples from memory to the PC over the ESP32-S3 USB port, in the `EBM1` format (`APP=capture_stream`). [Measurements and limits](../docs/USB_THROUGHPUT.md#lossless-capture-on-the-esp32-s3).
-* **ESP32-C5 (`c5/`):** boot, serial and peripheral drivers for the Seeed XIAO ESP32-C5 (`CHIP=c5`, `APP=bringup`), without radio. Shares `core/crt0.S`, `layout.ld` and the image packer.
-* **SX1262 (`drivers/sx1262_rx.c`, `quad_psram.c`):** receive-only driver over `GPSPI2 + GDMA` that passes only a fixed list of commands, plus the 2 MiB quad PSRAM of the ESP32-S3R2 (`APP=sx1262_rx`).
-* **Passive Radio Inspection (`radio/`):** Strictly RX-only / passive (`0` RF TX registers). `TIMG0` clock ratio calibration, raw `TSENS` interlock, `SAR ADC1` noise floor (including classic ESP32 Hall/LNA disable + `CH5` weak mid-rail divider), and RX-only capture ring validation. See [radio/README.md](radio/README.md).
-
-## Host & Full-Matrix Verification
-
-```bash
-make check
-```
-
-```bash
-bash tools/matrix_all.sh
-```
+| Part | Files | Programs |
+|---|---|---|
+| Drawing | `gfx/`: `gfx.c`, `gfx_font8x8.c`, for the S3 `gfx_pie_s3.S`, and `screen.c` for strips sent by DMA | `gfx_bench`, `gfx_amoled18`, `toolkit_stress`, templates |
+| Displays | `drivers/`: `spi_display.c`, `qspi_display.c` | The same |
+| Sound | `audio/`: `audio_synth.c`, `audio_hw.c`, `audio_dac_lx6_isr.S` | `audio_i2c`, `dac_audio`, `gfx_bench` |
+| Analog pins, PWM | `drivers/`: `ebm_adc.c`, `ebm_pwm.c` | [adc_pwm_main.c](../bench/firmware/adc_pwm_main.c) |
+| Filters, FFT | `dsp/`: `pie_kernels_c99.c`, `pie_kernels_s3.S`, `fft_q15.c`, `fft_pie_s3.S` | `pie_dsp_bench`, `dsp_rmt` |
+| Software radio, motion | `dsp/`: `sdr_decim.c`, `sdr_decim_s3.S`, `harmonic_sdr.c`, `rf_sense.c` | `sdr_dsp_bench`, `rf_sense` |
+| 40 MHz capture | `sci/`: `zero_discard_audit.c`, `zero_discard_xip.c`. `drivers/opi_psram.c` | `edma40_zero_discard` |
+| Older instruments | `sci/`: `edma40.c` (drops the first 8,192 samples), `la_rle.c`, `freq_cnt.c`, `sar_scope.c` | `sci_instrument` |
+| Samples to the PC | `drivers/`: `capture_stream.c`, `usb_packets.c`, `dwc2_otg_s3.c`, `crc32c.c`, `ebm_telemetry.c`. `dsp/`: `rice_pie_s3.S`, `codec_pie_s3.S`. `../usb/src/` | `capture_stream`, `live_scope`, `otg_stream`, `accel_suite` |
+| Two cores | `core/split_bank.h`. `drivers/`: `cpu1_rt.c`, `cpu1_entry.S`, `ebm_spsc.h`, `smp_ipc.c`, `smp_ipc_asm.S` | `split_bank`, `accel_suite` |
+| Crypto, random numbers | `drivers/`: `crypto_hw.c`, `rsa_mpi_hw.c` | `sec_bus`, `accel_suite` |
+| Pulses, motors, counting | `drivers/`: `rmt_hw.c`, `mcpwm_hw.c`, `pcnt_hw.c` | `dsp_rmt`, `accel_suite` |
+| Buses | `drivers/`: `i2c_master.c`, `i2c_devices.c`, `spi_uart_loop.c`, `twai_hw.c` | `audio_i2c`, `sec_bus` |
+| RTC memory | `drivers/rtc_persist.c` | `sec_bus` |
+| MCP firmware | `drivers/mcp_rpc_core.c`, `apps/mcp_rpc_main.c` | `mcp_rpc` |
+| SX1262, its 2 MiB PSRAM | `drivers/`: `sx1262_rx.c`, `quad_psram.c` | `sx1262_rx` |
+| Radio of the C5 | `c5/`: `rf_rx.c`, `rf_math.c`, `stream.c` | `live_sdr`, `rf_rx`, `c5_iq_probe` |
+| Clocks, noise floor | `radio/`: `rx_timing.c`, `radio_inspect.c` ([passive](radio/README.md)) | `rx_timing`, `gfx_bench` |

@@ -2,11 +2,12 @@
 
 From a clean Ubuntu 24.04 computer (x86-64) to your own program on a classic ESP32 board (ESP-WROOM-32). Read [safety](../DISCLAIMER.md) first. Other boards, the browser and help are at the end.
 
-**1. Get the tools.** Download this project with `git clone https://github.com/Keven-Crick/esp-metal ~/esp-metal`, or unpack its archive there. Then paste this. The check must say `OK`.
+**1. Get this project and the tools.** Paste this. The check must say `OK`.
 
 ```bash
-sudo apt update && sudo apt install -y curl make python3-venv xz-utils
+sudo apt update && sudo apt install -y curl git make python3-venv xz-utils
 sudo usermod -aG dialout "$USER"
+git clone https://github.com/Keven-Crick/esp-metal ~/esp-metal
 mkdir -p ~/esp && cd ~/esp
 curl -fLO https://github.com/espressif/crosstool-NG/releases/download/esp-14.4.0_20261030/xtensa-esp-elf-14.4.0_20261030-x86_64-linux-gnu.tar.xz
 grep 'tar.xz$' ~/esp-metal/docs/PROVENANCE.md | sha256sum -c --ignore-missing
@@ -63,12 +64,27 @@ pyserial-miniterm "$PORT" 115200
 bash scripts/bench_backup_flash.sh restore "$PORT" esp32 "$MAC" ~/esp/backup
 ```
 
-**Other boards and computers.** ESP32-S3: build with `CHIP=s3`, write `esp32s3` for `esp32` in steps 4 to 6, and load `ebm_s3_hello_flash.bin` at `0x0`. ESP32-C3: the same with `c3` and `esp32c3`, and write `riscv32-esp-elf` for `xtensa-esp-elf` in step 1. On Arm Linux, write `aarch64` for `x86_64`. Do not use boards with secure boot or flash encryption, or the Heltec V4.3, whose own firmware [transmits by itself](RF_EVIDENCE.md#transmit-protection).
+## Other boards, and your own folder
 
-**From the browser instead of step 5.** Back up first. Open `web/index.html` in desktop Chrome or Edge; it works from disk and offline. Under **Advanced**, choose your `.bin`, press **Flash Permanently** and pick the port. For an image built with `TARGET=ram`, **Run in RAM** leaves the flash alone. The log shows the board's MAC and what your program prints. If the page says that the connection ended, run `stty -F "$PORT" min 1`, or unplug the board and plug it in again. Then repeat: on Linux, esptool can leave the port in a state that Chrome does not accept. A classic ESP32, a XIAO ESP32-S3, an ESP32-C3 and a XIAO ESP32-C5 have been loaded this way, from Chrome on Linux.
+* **ESP32-S3:** build with `CHIP=s3`, write `esp32s3` for `esp32` in steps 4 to 6, and load `ebm_s3_hello_flash.bin` at `0x0`.
+* **ESP32-C3:** the same with `c3` and `esp32c3`, and `riscv32-esp-elf` for `xtensa-esp-elf` in step 1.
+* **Arm Linux:** write `aarch64` for `x86_64` in step 1.
+* **Not for** boards with secure boot or flash encryption, or the Heltec V4.3, whose own firmware [transmits by itself](RF_EVIDENCE.md#transmit-protection).
+* **Your own folder:** `bash scripts/new_app.sh ~/my-program --chip esp32 --template starter` makes one, with `main.c`, a Makefile and the commands for your chip. Without arguments it lists all templates.
 
-**If it does not work.** No port: many USB cables only charge, and on Ubuntu 22.04 `sudo apt remove brltty` frees boards with a CH340 chip. Several boards with the same port name: use their names in `/dev/serial/by-path/` for `PORT`. Backup too slow: put `ESPTOOL_BAUD=460800` in front of the command. That is up to four times faster, but on some boards with a CP2102 USB chip such a read stops partway, depending on what the flash contains. The first lines repeat thousands of times right after step 5: that is the same USB chip, not your program, and it ends after a second or two. No connection: hold the board's BOOT button while esptool says `Connecting`. Output ends at `TEMP_STOP`: the chip is too hot, or its temperature sensor gives no usable value.
+## From the browser instead of step 5
 
-**Your own folder.** To keep a program outside this project, let a script make a folder for it: `bash scripts/new_app.sh ~/my-program --chip esp32 --template starter`. It gets `main.c`, a Makefile and a README with the commands for your chip. Without anything behind it, the script lists the other templates: a small game, moving pictures on a display, a synthesizer, work for both cores, and samples to the PC.
+Back up first. Open `web/index.html` in desktop Chrome, also offline. Under **Advanced**, choose your `.bin`, press **Flash Permanently** and pick the port. **Run in RAM** is for an image built with `TARGET=ram` and leaves the flash alone. The log shows what your program prints. [Boards that were loaded this way](BENCH_RESULTS.md#loading-a-board-from-chrome)
 
-**Next:** [what you can build on, and what is missing](DEVELOPER_CAPABILITIES.md), [functions you can call](../baremetal/core/ebm.h), [example programs](../baremetal/README.md), [everything else](../SKILL.md).
+If the page says that the connection ended, run `stty -F "$PORT" min 1`, or unplug the board and plug it in again. On Linux, esptool can leave the port in a state that Chrome does not accept.
+
+## If it does not work
+
+* **No port:** many USB cables only charge. On Ubuntu 22.04, `sudo apt remove brltty` frees boards with a CH340 chip.
+* **Several boards with the same port name:** use their names in `/dev/serial/by-path/` for `PORT`.
+* **Backup too slow:** put `ESPTOOL_BAUD=460800` in front of the command. That is up to four times faster, but on some boards with a CP2102 USB chip it stops partway, depending on what the flash contains.
+* **The first lines repeat thousands of times** right after step 5: that is the same USB chip, and it ends after a second or two.
+* **No connection:** hold the board's BOOT button while esptool says `Connecting`.
+* **Output ends at `TEMP_STOP`:** the chip is too hot, or its temperature sensor gives no usable value.
+
+**Next:** [what you can build on, and what is missing](DEVELOPER_CAPABILITIES.md), [functions you can call](../baremetal/core/ebm.h), [example programs](../baremetal/README.md)
