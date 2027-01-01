@@ -395,12 +395,13 @@ The images that `scripts/new_app.sh` and `make` give for `game_2d`, `gfx_display
 | `gfx_display`, S3 | `5f54d4dc916be6223d9015ad91d353b99baa6fe5f19173acd0e3a82916dc1fb1` | 30 | 516 to 536 pictures per second, 1.86 to 1.93 ms each. 0 errors, checksum `53b8d775` |
 | `synth_audio`, S3 | `14c4f5b9ce4afb7ddec7d3782dfef569c9524eabfc8d771c207c77c05f493512` | 60 | 1% of the CPU |
 | `synth_audio`, C3 | `080c837c8fcc85fb57c3fba0b82d9c6caee45db961a25e7d6840e7b4478879ee` | 60 | 2% of the CPU |
-| `synth_audio`, ESP32 | `f4c54fd6f33e144162b46f01360055fa16b6a254e4796d457dfc171008a802b0` | 90 | 3% of the CPU |
+| `synth_audio`, ESP32 | `6490decec3f24f711d9e5af7b395b8fb299bef354dea2243bfe91bc1cdb53525` | 90 | 3% of the CPU |
 
 * **Pictures:** they have 368 x 448 pixels and were only drawn. The checksum is that of the first picture, and plain C on a PC gives the same. The speeds leave out the first second, in which it is computed.
 * **Sound:** versions that also print the driver's counters ran on all three chips. No block came late on S3 and C3. On the classic ESP32, one sample was missing at the very start, and none of the 959,489 after it.
 * **Without a PC:** on S3 and C3 the programs were loaded with `esptool`, and the port stayed closed for 15 s. They went on, and the start-up text arrived complete once it was opened. They also went on when something opened the port for only 20 ms, but that can take the text away. In all these cases, the longest time between two blocks of sound was 7.987 ms, which is the length of one. A version of `gfx_display` with the largest possible number of errors also went on when the PC left after 3 s: at most 2.05 ms passed from one picture to the next.
 * **Rates:** S3 and C3 play 16,026 samples per second and not 16,000, as computed, so the notes are 3 cents too high. The classic ESP32 plays 16,000. By the clock of the PC it was 16,000.4, because the crystal of this board is 23 ppm fast.
+* **Keys while interrupts run, on the classic ESP32:** by Espressif's list of errors, an interrupt that hits a read of the serial port can make the count of the waiting bytes one too low (UART-3.17) or stop the whole chip (CPU-3.21). `try_get()` avoids both in the way that Espressif advises. In a small test program, it read 4,000,000 bytes at 115,200 baud beside 100,000 interrupts per second, each of them once and in order. **We have never seen either error,** not even in the version before: it read 1,000,000 bytes in the same test without a mistake.
 
 ## ADC and PWM to call (L3)
 

@@ -14,8 +14,6 @@
  * - What both use has to be volatile. If that is more than one word, your program puts ebm_irq_off() and ebm_irq_on() around it, or takes a
  *   queue from ebm_spsc.h.
  * - It must not print, and not use float or SIMD.
- * - On the classic ESP32, also put ebm_irq_off() and ebm_irq_on() around try_get(). An interrupt during that read can stop the chip for good
- *   (CPU-3.21 in Espressif's list of its errors). drivers/ebm_uart.h does that itself.
  *
  * This takes timer TG0/T0 and the table of interrupts of the first core. So do irq_start() and irq_test() in ebm.h, the DAC of the classic ESP32,
  * and the self-tests in pcnt_hw.h, smp_ipc.h and rtc_persist.h. Use only one of them at a time, and after it start yours again.

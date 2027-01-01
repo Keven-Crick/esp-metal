@@ -74,8 +74,15 @@ int try_get(u8 *b) {
     if (!(CONF&4)) return 0;
     *b=REG(USB);
 #else
-    if (!(REG(0x3ff4001c)&255)) return 0;
+    /* Three errors from Espressif's list for this chip. An interrupt can make the count one too low, and then a byte would wait until the next one
+     * comes (UART-3.17). So this goes by the places where the chip writes and reads next, and the count only tells 128 bytes from none. An
+     * interrupt during the read of a byte can stop the whole chip (CPU-3.21). And after it, the place takes a moment to move on (CPU-3.16). */
+    const u32 places=REG(0x3ff40060);
+    u32 before;
+    if (!(((places>>13)^(places>>2))&127) && !(REG(0x3ff4001c)&255)) return 0;
+    __asm__ volatile ("rsil %0, 15" : "=a"(before) :: "memory");
     *b=REG(0x3ff40000);
+    __asm__ volatile ("memw\n\tnop; nop; nop; nop; nop; nop\n\twsr.ps %0\n\trsync" :: "a"(before) : "memory");
 #endif
     return 1;
 }
