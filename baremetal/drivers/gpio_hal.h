@@ -5,7 +5,8 @@
 
 #include "ebm_types.h"
 
-#if !defined(EBM_HOST)
+/* Only for these three: on the other chips, something else is at these addresses. */
+#if !defined(EBM_HOST) && (defined(LX6) || defined(S3) || defined(C3))
 
 #if defined(LX6)
 #define EBM_GPIO_BASE     0x3ff44000u
@@ -139,5 +140,5 @@ static inline void ebm_gpio_simple_out(u32 pin, int initial_level)
     ebm_gpio_out_enable(pin, 1);
 }
 
-#endif /* !EBM_HOST */
+#endif
 #endif

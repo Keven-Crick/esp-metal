@@ -9,6 +9,7 @@
 #define CONF REG(USB+4)
 #define SOF (REG(USB+0x24)&2047)
 static u32 used;
+static u32 waited; /* for can_print(): when a packet last waited for the PC, or 0 before the first */
 #endif
 /* Defer diagnostic output, not boot, until an instrument reader attaches. */
 static u8 logbuf[3072];
@@ -67,6 +68,37 @@ void command(u8 expected) {
 #else
     (void)expected;
 #endif
+}
+int try_get(u8 *b) {
+#ifdef USB
+    if (!(CONF&4)) return 0;
+    *b=REG(USB);
+#else
+    if (!(REG(0x3ff4001c)&255)) return 0;
+    *b=REG(0x3ff40000);
+#endif
+    return 1;
+}
+/* The port takes one packet even if nobody fetches it, so each call sends only one packet of the start-up text. Before that come an empty
+ * line and 0.3 s for the PC: esptool may keep the port for 0.2 s, and Linux sends back all it gets until a terminal has set up the port. */
+int can_print(void) {
+#ifdef USB
+    if (!(CONF&2)) { waited=cycles()|1; return 0; }
+    if (!saving) return 1;
+    if (!waited) { waited=cycles()|1; REG(USB)='\n'; CONF=1; return 0; }
+    if (saving==1 && cycles()-waited<CPU_MHZ*300000u) return 0;
+#else
+    if ((REG(0x3ff4001c)>>16&255)>=36) return 0;
+    if (!saving) return 1;
+#endif
+    u32 n=0;
+    saving=0;
+    while (n<pos && n<60) put(logbuf[n++]);
+    flush();
+    for (u32 i=n;i<pos;i++) logbuf[i-n]=logbuf[i];
+    pos-=n;
+    saving=pos?2:0; /* 2: the text has begun */
+    return 0;
 }
 u32 sof_cycles(void) {
 #ifdef USB

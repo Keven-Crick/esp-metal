@@ -89,6 +89,7 @@ make check
 node tests/test_web_slip_ebm1.mjs && node tests/shot_web.mjs
 ```
 
+* [What you can build on](docs/DEVELOPER_CAPABILITIES.md): which drivers a new program can call, with header, chips and evidence, and what exists only inside a demo or not at all. `bash scripts/new_app.sh` without arguments lists the templates: game, display, synthesizer and three more.
 * [Toolkit Guide](docs/TOOLKIT_GUIDE.md): full pillar map, zero-programmed-discard EDMA, QSPI/DAC, USB MCP vs ESP-Claw, and optional ELF workflow.
 * [Library API](docs/LIBRARY_API.md): C99 and C++17 entry points, EBM1 and RX-only bridge.
 * [Register anchors](docs/TRM_ZERO_SDK_ANCHORS.md): addresses, startup and download assumptions.

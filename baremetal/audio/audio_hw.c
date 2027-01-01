@@ -53,8 +53,10 @@ int ebm_i2s_calc_clkm(u32 src_hz, u32 sample_rate_hz, ebm_i2s_clk_plan_t *out)
 #define GDMA_OIR_OFF   0x128u
 #define GDMA_OIC_OFF   0x134u
 #define GDMA_OLK_OFF   0x140u
+#define GDMA_ODA_OFF   0x148u     /* OUT_EOF_DES_ADDR: the descriptor that was finished last */
 #define GDMA_OPS_OFF   0x168u
 #define GDMA_EOF_BIT   EBM_BIT(3) /* OUT_TOTAL_EOF */
+#define GDMA_DESC_EOF  EBM_BIT(1) /* OUT_EOF: a descriptor is finished */
 #define GDMA_ERR_BITS  EBM_BIT(2) /* OUT_DSCR_ERR */
 #else /* C3 */
 #define SDM_MAX_CH     4u
@@ -77,8 +79,10 @@ int ebm_i2s_calc_clkm(u32 src_hz, u32 sample_rate_hz, ebm_i2s_clk_plan_t *out)
 #define GDMA_OIR_OFF   0x010u
 #define GDMA_OIC_OFF   0x01cu
 #define GDMA_OLK_OFF   0x1a0u
+#define GDMA_ODA_OFF   0x1a8u     /* OUT_EOF_DES_ADDR: the descriptor that was finished last */
 #define GDMA_OPS_OFF   0x1c0u
 #define GDMA_EOF_BIT   EBM_BIT(8) /* OUT_TOTAL_EOF */
+#define GDMA_DESC_EOF  EBM_BIT(4) /* OUT_EOF: a descriptor is finished */
 #define GDMA_ERR_BITS  EBM_BIT(6) /* OUT_DSCR_ERR */
 #endif
 
@@ -176,16 +180,9 @@ int ebm_i2s_tx_init(const ebm_i2s_cfg_t *cfg)
     return 1;
 }
 
-int ebm_i2s_tx_submit_dma(const i16 *stereo_frames, u32 byte_len,
-                          ebm_gdma_tx_desc_t *descs, u32 max_descs, int loop_ring)
+/* Play from this descriptor on. */
+static inline __attribute__((always_inline)) void i2s_tx_play(const ebm_gdma_tx_desc_t *descs)
 {
-    if (!stereo_frames || byte_len == 0u || !descs || max_descs == 0u) return 0;
-    u32 n_desc = ebm_spi_build_tx_descs(descs, max_descs,
-                                        (u32)(uptr)descs, (u32)(uptr)stereo_frames, byte_len);
-    if (n_desc == 0u) return 0;
-    if (loop_ring) {
-        descs[n_desc - 1u].next = (u32)(uptr)&descs[0];
-    }
     ebm_memw();
 
     I2S0(0x24u) &= ~EBM_BIT(2); /* stop before arming */
@@ -203,7 +200,34 @@ int ebm_i2s_tx_submit_dma(const i16 *stereo_frames, u32 byte_len,
 
     I2S0(0x24u) |= EBM_BIT(8) | EBM_BIT(2); /* TX_UPDATE | TX_START */
     ebm_memw();
+}
+
+int ebm_i2s_tx_submit_dma(const i16 *stereo_frames, u32 byte_len,
+                          ebm_gdma_tx_desc_t *descs, u32 max_descs, int loop_ring)
+{
+    if (!stereo_frames || byte_len == 0u || !descs || max_descs == 0u) return 0;
+    u32 n_desc = ebm_spi_build_tx_descs(descs, max_descs,
+                                        (u32)(uptr)descs, (u32)(uptr)stereo_frames, byte_len);
+    if (n_desc == 0u) return 0;
+    if (loop_ring) {
+        descs[n_desc - 1u].next = (u32)(uptr)&descs[0];
+    }
+    i2s_tx_play(descs);
     return 1;
+}
+
+int ebm_i2s_ring_start(ebm_i2s_ring_t *r, i16 *stereo_frames, u32 block_bytes)
+{
+    if (!ebm_i2s_ring_link(r, stereo_frames, block_bytes)) return 0;
+    i2s_tx_play(r->desc);
+    return 1;
+}
+
+i16 *ebm_i2s_ring_next(ebm_i2s_ring_t *r)
+{
+    /* Until the first block is over, the address is still the one of the transfer before. */
+    if (!(GDMA(GDMA_OIR_OFF) & GDMA_DESC_EOF)) return NULL;
+    return ebm_i2s_ring_take(r, GDMA(GDMA_ODA_OFF));
 }
 
 int ebm_i2s_tx_wait_eof(u32 timeout_us, u32 *out_dma_raw)
@@ -244,6 +268,9 @@ int ebm_i2s_tx_init(const ebm_i2s_cfg_t *cfg) { (void)cfg; return 0; }
 int ebm_i2s_tx_submit_dma(const i16 *stereo_frames, u32 byte_len,
                           ebm_gdma_tx_desc_t *descs, u32 max_descs, int loop_ring)
 { (void)stereo_frames; (void)byte_len; (void)descs; (void)max_descs; (void)loop_ring; return 0; }
+int ebm_i2s_ring_start(ebm_i2s_ring_t *r, i16 *stereo_frames, u32 block_bytes)
+{ (void)r; (void)stereo_frames; (void)block_bytes; return 0; }
+i16 *ebm_i2s_ring_next(ebm_i2s_ring_t *r) { (void)r; return NULL; }
 int ebm_i2s_tx_wait_eof(u32 timeout_us, u32 *out_dma_raw)
 { (void)timeout_us; if (out_dma_raw) *out_dma_raw = 0u; return 0; }
 void ebm_i2s_tx_stop(void) {}
@@ -384,3 +411,26 @@ u32 ebm_dac_lx6_isr_samples(void) { return 0u; }
 u32 ebm_dac_lx6_isr_underruns(void) { return 0u; }
 
 #endif
+
+/* ==================== I2S RING, WITHOUT THE HARDWARE ==================== */
+/* New code belongs down here: it moves what comes after it, and that can change the hash of a verified image. */
+
+int ebm_i2s_ring_link(ebm_i2s_ring_t *r, i16 *stereo_frames, u32 block_bytes)
+{
+    if (!r || !stereo_frames || (block_bytes & 3u) != 0u) return 0;
+    for (u32 i = 0u; i < EBM_I2S_BLOCKS; ++i) {
+        if (!ebm_spi_build_tx_descs(&r->desc[i], 1u, 0u, (u32)(uptr)stereo_frames + i * block_bytes, block_bytes)) return 0;
+        r->desc[i].next = (u32)(uptr)&r->desc[(i + 1u) % EBM_I2S_BLOCKS];
+    }
+    r->frames = stereo_frames;
+    r->block_bytes = block_bytes;
+    r->last = EBM_I2S_BLOCKS - 1u;
+    return 1;
+}
+
+i16 *ebm_i2s_ring_take(ebm_i2s_ring_t *r, u32 played)
+{
+    if (played == (u32)(uptr)&r->desc[r->last]) return NULL;
+    r->last = (r->last + 1u) % EBM_I2S_BLOCKS;
+    return r->frames + r->last * (r->block_bytes / 2u);
+}

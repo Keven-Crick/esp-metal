@@ -341,6 +341,8 @@ SRCS_pillars := gfx/gfx.c gfx/gfx_font8x8.c drivers/spi_display.c drivers/qspi_d
                 drivers/i2c_master.c drivers/i2c_devices.c drivers/ebm_telemetry.c \
                 audio/audio_synth.c audio/audio_hw.c radio/radio_inspect.c tests/test_pillars.c
 INC_pillars := -Idrivers -Igfx -Iaudio -Iradio
+SRCS_screen := gfx/screen.c gfx/gfx.c gfx/gfx_font8x8.c tests/test_screen.c
+INC_screen := -DCPU_MHZ=240 -Idrivers -Igfx
 SRCS_dsp := dsp/fft_q15.c drivers/rmt_hw.c drivers/mcpwm_hw.c drivers/ebm_telemetry.c tests/test_dsp_rmt.c
 INC_dsp := -Idrivers -Idsp
 SRCS_sec := drivers/crypto_hw.c drivers/twai_hw.c drivers/spi_uart_loop.c \
@@ -385,7 +387,7 @@ SRCS_rf_sense := dsp/fft_q15.c dsp/pie_kernels_c99.c tests/test_rf_sense.c -lm
 INC_rf_sense := -Idrivers -Idsp
 SRCS_rx_timing := radio/rx_timing.c tests/test_rx_timing.c
 INC_rx_timing := -Idrivers -Iradio
-HOST_SUITES := pillars dsp sec zero_discard mcp accel capture otg sx1262 c5 split pie_kernels live sdr rf_sense rx_timing live_sdr c5_radio
+HOST_SUITES := pillars screen dsp sec zero_discard mcp accel capture otg sx1262 c5 split pie_kernels live sdr rf_sense rx_timing live_sdr c5_radio
 HOST_FLAGS := -std=c99 -Wall -Wextra -Werror -DEBM_HOST -O2 -g -fsanitize=address,undefined -fno-sanitize-recover=all
 .PHONY: all check check-all check-e2e check-stream check-rom check-live-races check-bridge clean
 all:

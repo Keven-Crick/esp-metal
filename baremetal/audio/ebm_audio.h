@@ -57,6 +57,13 @@ void ebm_synth_note_off(ebm_synth_t *s, u32 voice_idx);
 void ebm_synth_render_i16(ebm_synth_t *s, i16 *out_pcm, u32 count);
 void ebm_synth_demo_step(ebm_synth_t *s);
 
+/* count samples, each of them twice: the same sound left and right, as I2S wants it. */
+static inline void ebm_synth_render_stereo(ebm_synth_t *s, i16 *frames, u32 count)
+{
+    ebm_synth_render_i16(s, frames, count);
+    while (count-- > 0u) frames[2u * count] = frames[2u * count + 1u] = frames[count]; /* backwards, so that none is lost */
+}
+
 static inline u8 ebm_audio_i16_to_dac_u8(i16 sample)
 {
     return (u8)(((i32)sample >> 8) + 128);
@@ -93,6 +100,29 @@ int ebm_i2s_tx_submit_dma(const i16 *stereo_frames, u32 byte_len,
                           ebm_gdma_tx_desc_t *descs, u32 max_descs, int loop_ring);
 int ebm_i2s_tx_wait_eof(u32 timeout_us, u32 *out_dma_raw);
 void ebm_i2s_tx_stop(void);
+
+/* Endless sound over I2S: DMA plays EBM_I2S_BLOCKS blocks in a circle, and the program fills each one again once it has been
+ * played. ebm_i2s_tx_init comes first, and ebm_i2s_tx_stop ends it. ESP32-S3 and ESP32-C3. */
+#define EBM_I2S_BLOCKS 4u
+
+typedef struct {
+    ebm_gdma_tx_desc_t desc[EBM_I2S_BLOCKS];
+    i16 *frames;
+    u32 block_bytes;
+    u32 last; /* number of the block that was handed out last */
+} ebm_i2s_ring_t;
+
+/* stereo_frames holds all blocks, one after the other, in internal RAM. What is in them is played first, so leave them silent.
+ * block_bytes is 4 to 4092, in steps of 4: one frame is a left and a right sample. Returns 0 if it is not. */
+int ebm_i2s_ring_start(ebm_i2s_ring_t *r, i16 *stereo_frames, u32 block_bytes);
+
+/* The next block to fill, or NULL if all of them are still waiting to be played. Does not wait itself. If the program comes
+ * back later than after EBM_I2S_BLOCKS - 1 blocks, old sound is heard again. */
+i16 *ebm_i2s_ring_next(ebm_i2s_ring_t *r);
+
+/* Host-verifiable halves of these two, without the hardware. played is the address of the descriptor that was finished last. */
+int ebm_i2s_ring_link(ebm_i2s_ring_t *r, i16 *stereo_frames, u32 block_bytes);
+i16 *ebm_i2s_ring_take(ebm_i2s_ring_t *r, u32 played);
 
 /* Classic ESP32 (LX6) Built-in 8-bit DAC (GPIO25=DAC1, GPIO26=DAC2) + TG0/T0 sample-rate IRQ. */
 int ebm_dac_lx6_init(u32 channel_mask); /* bit0=DAC1(GPIO25), bit1=DAC2(GPIO26) */

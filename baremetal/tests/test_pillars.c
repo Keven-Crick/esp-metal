@@ -373,6 +373,36 @@ static void test_pillar3_audio_and_spsc(void)
         assert(ebm_spsc_u8_pop(&r8, &b8) && b8 == (u8)(i * 3u));
     }
     assert(r8.consumed == 64u);
+
+    /* 5. Stereo from the same samples, and the I2S ring: a DMA that plays block after block, and a program that looks after it at
+     *    random times. It gets every block that has been played, in order, and never one that still has to be. */
+    i16 mono[96], both[192];
+    ebm_synth_init(&s1, 16000u);
+    ebm_synth_demo_step(&s1);
+    s2 = s1;
+    ebm_synth_render_i16(&s1, mono, 96u);
+    ebm_synth_render_stereo(&s2, both, 96u);
+    for (u32 i = 0u; i < 192u; ++i) assert(both[i] == mono[i / 2u]);
+
+    static i16 sound[EBM_I2S_BLOCKS][2 * 1023];
+    ebm_i2s_ring_t ring;
+    assert(!ebm_i2s_ring_link(&ring, sound[0], 0u) && !ebm_i2s_ring_link(&ring, sound[0], 4096u));
+    assert(!ebm_i2s_ring_link(&ring, sound[0], 510u) && !ebm_i2s_ring_link(&ring, NULL, 512u));
+    assert(ebm_i2s_ring_link(&ring, sound[0], sizeof sound[0])); /* 4,092 bytes, the largest block */
+    for (u32 i = 0u; i < EBM_I2S_BLOCKS; ++i) {
+        assert(ring.desc[i].ctrl == (EBM_BIT(31) | EBM_BIT(30) | (4092u << 12) | 4092u)); /* each one reports its end */
+        assert(ring.desc[i].buf == (u32)(uptr)sound[i]);
+        assert(ring.desc[i].next == (u32)(uptr)&ring.desc[(i + 1u) % EBM_I2S_BLOCKS]);
+    }
+    u32 rng = 1u, played = 0u, filled = EBM_I2S_BLOCKS; /* the silent ones from the start count as filled */
+    for (u32 round = 0u; round < 10000u; ++round) {
+        played += xorshift32(&rng) % EBM_I2S_BLOCKS;
+        if (played == 0u) continue;
+        for (i16 *block; (block = ebm_i2s_ring_take(&ring, (u32)(uptr)&ring.desc[(played - 1u) % EBM_I2S_BLOCKS])) != NULL; ++filled) {
+            assert(filled < played + EBM_I2S_BLOCKS && block == sound[filled % EBM_I2S_BLOCKS]);
+        }
+        assert(filled == played + EBM_I2S_BLOCKS);
+    }
     printf("PILLAR3_AUDIO_SPSC_PASS\n");
 }
 

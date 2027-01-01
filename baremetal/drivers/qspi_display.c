@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT OR Apache-2.0 */
 /* QSPI/SPI display presets and MIPI DCS command sequences (CO5300, ST77922, ST7789, ILI9341). */
 #include "qspi_display.h"
+#include "i2c_devices.h"
 
 void ebm_panel_preset_amoled18(ebm_panel_t *p)
 {
@@ -170,6 +171,24 @@ int ebm_panel_push_window_dma(const ebm_panel_t *p, u16 x0, u16 y0, u16 w, u16 h
                                  (u32)w * (u32)h * 2u, 0x2cu, descs, max_descs);
 }
 
+/* Calls no static function: one more caller changes how GCC compiles the others here, and with them the hash of
+ * every verified image that links this file. */
+int ebm_panel_start_window_dma(const ebm_panel_t *p, u16 x0, u16 y0, u16 w, u16 h,
+                               const u16 *rgb565_be, ebm_gdma_tx_desc_t *descs, u32 max_descs)
+{
+    if (!p || !rgb565_be || w == 0u || h == 0u) return 0;
+    const ebm_spi_disp_cfg_t *bus = &p->spi;
+    u8 caset[4], raset[4];
+    ebm_panel_encode_window(p, x0, y0, (u16)(x0 + w - 1u), (u16)(y0 + h - 1u), caset, raset);
+    if (bus->bus == EBM_DISP_BUS_QSPI) {
+        if (!ebm_spi_disp_cmd_qspi(bus, 0x2au, caset, 4u) || !ebm_spi_disp_cmd_qspi(bus, 0x2bu, raset, 4u)) return 0;
+    } else {
+        if (!ebm_spi_disp_cmd1(bus, 0x2au, caset, 4u) || !ebm_spi_disp_cmd1(bus, 0x2bu, raset, 4u) ||
+            !ebm_spi_disp_cmd1(bus, 0x2cu, NULL, 0u)) return 0; /* RAMWR */
+    }
+    return ebm_spi_disp_start_dma(bus, (const u8 *)rgb565_be, (u32)w * (u32)h * 2u, 0x2cu, descs, max_descs);
+}
+
 int ebm_panel_set_brightness(const ebm_panel_t *p, u8 level)
 {
     if (!p) return 0;
@@ -180,5 +199,17 @@ int ebm_panel_init(const ebm_panel_t *p) { (void)p; return 0; }
 int ebm_panel_push_window_dma(const ebm_panel_t *p, u16 x0, u16 y0, u16 w, u16 h,
                               const u16 *rgb565_be, ebm_gdma_tx_desc_t *descs, u32 max_descs)
 { (void)p; (void)x0; (void)y0; (void)w; (void)h; (void)rgb565_be; (void)descs; (void)max_descs; return 0; }
+int ebm_panel_start_window_dma(const ebm_panel_t *p, u16 x0, u16 y0, u16 w, u16 h,
+                               const u16 *rgb565_be, ebm_gdma_tx_desc_t *descs, u32 max_descs)
+{ (void)p; (void)x0; (void)y0; (void)w; (void)h; (void)rgb565_be; (void)descs; (void)max_descs; return 0; }
 int ebm_panel_set_brightness(const ebm_panel_t *p, u8 level) { (void)p; (void)level; return 0; }
 #endif
+
+int ebm_panel_start_amoled18(ebm_panel_t *p)
+{
+    if (!p) return 0;
+    ebm_panel_preset_amoled18(p);
+    return ebm_i2c_init(15u, 14u, 400000u) == EBM_I2C_OK && ebm_tca9554_amoled18_reset() == EBM_I2C_OK &&
+           ebm_i2c_probe(EBM_I2C_ADDR_FT3168) != EBM_I2C_OK && /* only version 1 has this touch chip */
+           ebm_panel_init(p);
+}

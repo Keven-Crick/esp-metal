@@ -385,6 +385,23 @@ One Seeed XIAO ESP32-C5, chip revision 1.0. One RAM run and two flash boots afte
 * Code runs from mapped flash at offset `0x2000` without ROM calls, checked by a CRC and a one-bit control.
 * GPIO read-back passes. The SAR ADC, battery sense and temperature sensor give plausible readings, not checked against a reference. The ADC now has the start value that the factory stored, so a pulled-down pin reads 6 to 17 instead of about 1,990. An I2C scan of 112 addresses finishes, with nothing attached.
 
+## The templates for games, graphics and sound (L3)
+
+The images that `scripts/new_app.sh` and `make` give for `game_2d`, `gfx_display` and `synth_audio`. They ran from RAM on two XIAO ESP32-S3, an ESP32-C3 and a classic ESP32, with nothing connected to the pins. So this shows neither a picture on a display, nor touch, nor how it sounds, nor a start from flash. The flash was the same before and after every run, by the checksum that the chip computes of it.
+
+| Image | SHA-256 | Seconds | Result |
+|---|---|---:|---|
+| `game_2d`, S3 | `551eb695e21f71fce92972936881982c56986f91f6fc61e0b2306aa0a6c8bf27` | 30 | 761 to 762 pictures per second, 1.31 to 1.33 ms each. 0 errors, checksum `ad094e00` |
+| `gfx_display`, S3 | `c12eed0003d29c1a7caa0bcc2df442cf8c7aa2f3f363f7949894f9296b11f41a` | 30 | 516 to 536 pictures per second, 1.84 to 1.93 ms each. 0 errors, checksum `53b8d775` |
+| `synth_audio`, S3 | `14c4f5b9ce4afb7ddec7d3782dfef569c9524eabfc8d771c207c77c05f493512` | 60 | 1% of the CPU |
+| `synth_audio`, C3 | `080c837c8fcc85fb57c3fba0b82d9c6caee45db961a25e7d6840e7b4478879ee` | 60 | 2% of the CPU |
+| `synth_audio`, ESP32 | `8a1235fcae8501646a19911c7af956755b4d28d84a1bfcfe9cd87fdf8f4fa93c` | 90 | 3% of the CPU |
+
+* **Pictures:** they have 368 x 448 pixels and were only drawn. The checksum is that of the first picture, and plain C on a PC gives the same. The speeds leave out the first second, in which it is computed.
+* **Sound:** versions that also print the driver's counters ran on all three chips. No block came late on S3 and C3. On the classic ESP32, one sample was missing at the very start, and none of the 959,489 after it.
+* **Without a PC:** on S3 and C3 the programs were loaded with `esptool`, and the port stayed closed for 15 s. They went on, and the start-up text arrived complete once it was opened. They also went on when something opened the port for only 20 ms, but that can take the text away. In all these cases, the longest time between two blocks of sound was 7.987 ms, which is the length of one.
+* **Rates:** S3 and C3 play 16,026 samples per second and not 16,000, as computed, so the notes are 3 cents too high. The classic ESP32 plays 15,984, so they are 2 cents too low. Its timer counts one step too many for each sample.
+
 ## Starting after a real power-up
 
 A USB reset is not a power-up: the always-on part of the chip keeps its settings. So the power of five boards was cut by hand, with [a test program](../bench/README.md#does-an-image-start-from-real-power-up) that starts the same way as the starter. The Heltec ran `heltec_park`. This was before the fixes below.

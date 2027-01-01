@@ -20,6 +20,13 @@ void newline(void);
 /* Wait for one byte from the PC: 'G' starts the program, with no time limit. 6 confirms a packet, within 10 s. The classic
  * ESP32 waits for neither. */
 void command(u8);
+/* One byte from the PC, if there is one: returns 1, or 0 without waiting. With a terminal on the PC, that is a key. The C6 and P4
+ * have it as c6_serial_getc_nb and p4_serial_getc_nb. */
+int try_get(u8 *);
+/* 1 if a line of up to 59 characters goes out without waiting. Ask before you print if your program has to go on without a PC, like a
+ * game on a battery: every byte that nobody reads costs 0.2 s. The first calls send the start-up text, a piece each, and return 0. So
+ * leave out send_log(), and ask in every round of your main loop. ESP32-S3, ESP32-C3 and classic ESP32. */
+int can_print(void);
 void serial_init(void);
 void send_log(void);
 void save_log(void);

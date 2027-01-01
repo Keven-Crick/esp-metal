@@ -401,6 +401,33 @@ void ebm_gfx_draw_text(ebm_fb_t *fb, i32 x, i32 y, const char *str, u16 fg, u16 
     }
 }
 
+void ebm_gfx_draw_text_scaled(ebm_fb_t *fb, i32 x, i32 y, const char *str, i32 scale, u16 fg)
+{
+    if (!fb || !str || y >= fb->origin_y + fb->height || y + 8 * scale <= fb->origin_y) return;
+    for (; *str; ++str, x += 8 * scale) {
+        u32 code = (u32)(u8)*str - 0x20u;
+        const u8 *glyph = ebm_font8x8[code < 95u ? code : (u32)('?' - 0x20)];
+        for (i32 i = 0; i < 64; ++i) {
+            if ((glyph[i >> 3] << (i & 7)) & 0x80) {
+                ebm_gfx_fill_rect(fb, x + (i & 7) * scale, y + (i >> 3) * scale, scale, scale, fg);
+            }
+        }
+    }
+}
+
+i32 ebm_gfx_draw_number(ebm_fb_t *fb, i32 x, i32 y, u32 value, i32 scale, u16 fg)
+{
+    char text[11];
+    char *first = text + 10;
+    *first = '\0';
+    do {
+        *--first = (char)('0' + value % 10u);
+        value /= 10u;
+    } while (value != 0u);
+    ebm_gfx_draw_text_scaled(fb, x, y, first, scale, fg);
+    return x + (i32)(text + 10 - first) * 8 * scale;
+}
+
 void ebm_gfx_bswap_span_scalar(u16 *pixels, u32 count)
 {
     if (!pixels) return;

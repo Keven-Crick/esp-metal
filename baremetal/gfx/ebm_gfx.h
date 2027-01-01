@@ -93,6 +93,11 @@ void ebm_gfx_draw_tilemap_scalar(ebm_fb_t *fb, const u8 *map, i32 map_w, i32 map
 void ebm_gfx_draw_char(ebm_fb_t *fb, i32 x, i32 y, char ch, u16 fg, u16 bg, int transparent_bg);
 void ebm_gfx_draw_text(ebm_fb_t *fb, i32 x, i32 y, const char *str, u16 fg, u16 bg, int transparent_bg);
 
+/* One line of text, or a number, with each dot of the font scale x scale pixels large. On a small display with 300 pixels per inch,
+ * 8x8 is too small to read. The number returns the x behind its last digit. */
+void ebm_gfx_draw_text_scaled(ebm_fb_t *fb, i32 x, i32 y, const char *str, i32 scale, u16 fg);
+i32 ebm_gfx_draw_number(ebm_fb_t *fb, i32 x, i32 y, u32 value, i32 scale, u16 fg);
+
 /* Byte-swap RGB565 span in place for big-endian SPI/QSPI panels. */
 void ebm_gfx_bswap_span_scalar(u16 *pixels, u32 count);
 void ebm_gfx_bswap_span(u16 *pixels, u32 count);

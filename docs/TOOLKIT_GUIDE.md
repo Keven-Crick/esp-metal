@@ -30,6 +30,8 @@ make -C baremetal CHIP=s3 APP=edma40_zero_discard TARGET=flash
 make -C baremetal CHIP=s3 APP=gfx_amoled18 TARGET=flash
 ```
 
+To build something of your own from these parts, start with the template `game_2d`, `gfx_display` or `synth_audio`. [What you can build on](DEVELOPER_CAPABILITIES.md) says which parts are ready and what is missing.
+
 ## 3. Interactive USB/UART MCP Hardware RPC & Static Web Console (`APP=mcp_rpc`, `host/mcp_server.py`, `web/`)
 
 * **Ultra-Tiny Zero-SDK RPC Firmware (`baremetal/apps/mcp_rpc_main.c`, `drivers/mcp_rpc_core.{c,h}`):** Compiles for ESP32-S3 (`15,472 B` RAM / `20,544 B` flash), ESP32-C3 (`14,192 B` / `20,544 B`), and classic ESP32 (`13,872 B` / `20,544 B`) with zero PSRAM, zero Wi-Fi/RF TX, and silicon-enforced protected-pin allowlists blocking USB, SPI flash, UART0, strapping, and input-only pins.

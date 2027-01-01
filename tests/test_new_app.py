@@ -13,8 +13,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECTS = [('starter', chip) for chip in ('s3', 'c3', 'esp32', 'c5', 'c6')]
-PROJECTS += [('dualcore_sram0', 'esp32'), ('pie_stream', 's3')]
-MAX_LINES = {'starter': 49, 'dualcore_sram0': 79, 'pie_stream': 79}
+PROJECTS += [('synth_audio', chip) for chip in ('s3', 'c3', 'esp32')]
+PROJECTS += [('game_2d', 's3'), ('gfx_display', 's3'), ('dualcore_sram0', 'esp32'), ('pie_stream', 's3')]
+MAX_LINES = {'starter': 49, 'dualcore_sram0': 79, 'pie_stream': 79, 'game_2d': 99, 'gfx_display': 99, 'synth_audio': 99}
 
 
 def run(*command):
@@ -65,7 +66,8 @@ def check_refusals(folder):
     assert new_app(folder, 'starter', 'c3').returncode
     assert before == {p: p.read_bytes() for p in folder.iterdir() if p.is_file()}
     for name, template, chip in (('a', 'dualcore_sram0', 's3'), ('b', 'pie_stream', 'c3'), ('c', 'starter', 'h2'),
-                                 ('d', '../docs', 's3'), ('e f', 'starter', 's3')):
+                                 ('d', '../docs', 's3'), ('e f', 'starter', 's3'), ('g', 'game_2d', 'c3'),
+                                 ('h', 'gfx_display', 'esp32'), ('i', 'synth_audio', 'c5')):
         assert new_app(folder.parent / name, template, chip).returncode
         assert not (folder.parent / name).exists(), name
 

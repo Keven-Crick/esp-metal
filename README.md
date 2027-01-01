@@ -23,17 +23,17 @@ Once the chip's boot ROM has loaded your program, only code from this repo and y
 
 | You want to build | What is already here |
 |---|---|
-| **2D games** | Fills, sprites, blending, tile maps and text, in 128-bit SIMD on the ESP32-S3 and in plain C elsewhere. [Calls](baremetal/gfx/ebm_gfx.h), [example](baremetal/apps/gfx_bench_s3_main.c) |
-| **Handheld devices** | Drivers for SPI and QSPI displays, one core that draws while the other sends, and I2C for touch and battery chips. [Example](baremetal/apps/game_demo_s3_main.c) |
-| **Synthesizers** | Four voices of sine, square, triangle or noise, each with its own envelope. Out through I2S or a single pin (S3, C3), or the DAC of the classic ESP32. [Calls](baremetal/audio/ebm_audio.h), [example](baremetal/apps/audio_i2c_c3_main.c) |
+| **2D games** | Fills, sprites, blending, tile maps and text, in 128-bit SIMD on the ESP32-S3 and in plain C elsewhere. [Calls](baremetal/gfx/ebm_gfx.h), [template](templates/game_2d/main.c) |
+| **Handheld devices** | Drivers for SPI and QSPI displays, one core that draws while the other sends, and I2C for touch. [Display template](templates/gfx_display/main.c), [example](baremetal/apps/game_demo_s3_main.c) |
+| **Synthesizers** | Four voices of sine, square, triangle or noise, each with its own envelope. Out through I2S or a single pin (S3, C3), or the DAC of the classic ESP32. [Calls](baremetal/audio/ebm_audio.h), [template](templates/synth_audio/main.c) |
 | **Audio and DSP processors** | FIR filter, FFT, window and dot product in SIMD, with plain C versions that give the same bits. [Calls](baremetal/dsp/pie_kernels.h), [example](baremetal/apps/pie_dsp_bench_main.c) |
 | **Scientific instruments** | An ADC pin read without gaps, eight lanes at 40 MHz by DMA, and streams to the PC in which a lost block is always noticed. [ADC example](baremetal/apps/live_scope_main.c), [40 MHz example](baremetal/apps/edma40_zero_discard_main.c) |
 | **Software-defined radios** | Raw I/Q from an ESP32-C5 at 2.4 and 5 GHz, filters for 8 or 16 million samples per second, and a bridge to programs that speak `rtl_tcp`. [Guide](docs/C5_RADIO.md), [example](baremetal/apps/live_sdr_c5_main.c) |
 | **Robots** | Tested register code for motor PWM with dead time, servo pulses, quadrature counting and CAN. So far it runs as self-tests, so you build your driver from it. [PWM](baremetal/drivers/mcpwm_hw.c), [counter](baremetal/drivers/pcnt_hw.c), [CAN](baremetal/drivers/twai_hw.c) |
 | **Hardware that an AI agent controls** | Firmware that answers over USB, and an MCP server for Claude, Cursor or Codex. [Setup](docs/MCP.md) |
-| **Your own firmware** | Three templates, start-up code for six chips, and AES-256, SHA-256 and RSA in hardware. [Steps](#build-your-own-app), [templates](templates/) |
+| **Your own firmware** | Six templates, start-up code for six chips, and AES-256, SHA-256 and RSA in hardware. [Steps](#build-your-own-app), [templates](templates/) |
 
-There is no finished game or synthesizer in here. These are the parts to build one from, and programs that exercise them.
+There is no finished game or synthesizer in here. These are the parts to build one from, small templates to start with, and programs that exercise them. **[What is ready to call, and what is missing](docs/DEVELOPER_CAPABILITIES.md)**
 
 ## Measured on real boards
 
@@ -84,6 +84,9 @@ int main(void)
 | Template | Chips | What it does |
 |---|---|---|
 | [`starter`](templates/starter/main.c) | S3, C3, ESP32, C5, C6 | Says hello and reads the temperature sensor every second |
+| [`game_2d`](templates/game_2d/main.c) | S3 | A maze with a scrolling map and coins, for keys on the PC or a touch screen |
+| [`gfx_display`](templates/gfx_display/main.c) | S3 | Moving pictures on a QSPI or SPI display |
+| [`synth_audio`](templates/synth_audio/main.c) | S3, C3, ESP32 | Four voices, played from the keyboard, to an I2S amplifier or the DAC |
 | [`dualcore_sram0`](templates/dualcore_sram0/main.c) | ESP32 | Zooms into the Mandelbrot set on both cores, each with its own code bank |
 | [`pie_stream`](templates/pie_stream/main.c) | S3 | Runs SIMD code, then sends samples to the PC without losing one |
 
