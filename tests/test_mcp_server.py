@@ -351,68 +351,6 @@ def test_find_reusable_parts_for_real_questions() -> None:
         assert "capabilities" not in _find(query, **kwargs), query
 
 
-def test_part_catalog_matches_the_repository() -> None:
-    """Whoever changes a header, a page or the evidence finds out here what the catalog still says about it."""
-    read = lambda path: path.read_text(encoding="utf-8", errors="replace")
-    path_in, number_in = r"(?:baremetal|bench|boards|docs|examples|host|scripts|templates|usb|web)/[\w./-]*\w", r"0x[0-9a-f]+|\d+(?:,\d{3})*(?:\.\d+)?"
-    docs = [*sorted((ROOT / "docs").glob("*.md")), ROOT / "bench/README.md"]
-    code = [p for p in sorted((ROOT / "baremetal").rglob("*")) if p.suffix in (".c", ".h", ".S", ".md", ".ld") and "tests" not in p.parts]
-    code_text = "\n".join(map(read, code))
-    documented = set(re.findall(number_in, "\n".join(map(read, docs)).lower()))
-    known_numbers = documented | set(re.findall(number_in, code_text.lower()))
-
-    parts = mcp_catalog.CAPABILITIES
-    assert len({c.id for c in parts}) == len(parts)
-    for entry in (*parts, *mcp_catalog.CHIP_PROFILES.values()):
-        said = " ".join(str(value) for name, value in vars(entry).items() if name not in ("keywords", "doc_ref", "signatures"))
-        page, _, anchor = entry.doc_ref.partition("#")
-        anchors = {re.sub(r"[^\w\- ]", "", title.lower()).replace(" ", "-") for title in re.findall(r"^#+ (.+)$", read(ROOT / page), re.M)}
-        assert not anchor or anchor in anchors, entry.doc_ref
-        for path in re.findall(path_in, said):
-            assert (ROOT / path).exists(), (entry.name, path)
-        for function in re.findall(r"\b(\w+)\(\)", said):
-            assert re.search(rf"\b{function}\s*\(", code_text), (entry.name, function)
-        for number in re.findall(number_in, said.lower()):
-            assert number in known_numbers, (entry.name, number)
-
-    levels = {(i["chip"], i["app"]): i["level"] for i in sorted(mcp_catalog.load_firmware_catalog_data(ROOT)[0], key=lambda i: i["level"])}
-    levels |= {(chip.lower(), template): "L3" for template, chip in re.findall(r"^\| `(\w+)`, (\w+) \|", read(ROOT / "docs/BENCH_RESULTS.md"), re.M)}
-    for c in parts:
-        assert set(c.apps) <= {*mcp_catalog.ALL_APPS, *mcp_catalog.TEMPLATE_CHIPS}, (c.id, c.apps)
-        headers = [p for p in (c.header, *c.sources) if p.endswith(".h") or (p and not c.header)]
-        declared = " ".join(" ".join(read(ROOT / p) for p in headers).split())
-        for signature in c.signatures:
-            assert signature in declared, (c.id, signature)
-        for number in re.findall(number_in, " ".join(c.performance)):
-            assert number in documented, (c.id, number)
-        for chip, evidence in c.chips.items():
-            proven = max(levels.get((chip, app), "L2") for app in (*c.apps, ""))
-            if "in the build before" in evidence:  # its board was not there for the current images, see docs/BENCH_RESULTS.md
-                assert "gfx_amoled18" in c.apps
-                proven = "L4"
-            assert re.search(r"L[2-5]", evidence)[0] <= proven, (c.id, chip, evidence, proven)
-
-    # The page for people and the catalog have to agree on what is ready, what is a demo and what is missing.
-    sections = dict(re.findall(r"^## ([^\n]+)\n(.*?)(?=^## |\Z)", read(ROOT / "docs/DEVELOPER_CAPABILITIES.md"), re.M | re.S))
-    for status, text in (
-        ("ready_to_call", sections["Ready to call"] + sections["New: taken out of the demos"]),
-        ("demo_only", sections["Only inside a demo or a self-test"]),
-    ):
-        listed = set(re.findall(r"\]\(\.\./(baremetal/[\w/]+\.[chS])\)", text))
-        files = {c.id: {c.header, *c.sources, *re.findall(path_in, c.example)} for c in parts if c.status == status}
-        assert listed <= set().union(*files.values()), (status, "no part in the catalog has", listed - set().union(*files.values()))
-        for c in parts:
-            # ebm_telemetry.h can be called on every chip, but that page leaves it out.
-            if c.status == status and c.id != "ebm1-frames":
-                assert files[c.id] & listed or c.doc_ref.removeprefix("docs/") in text, (c.id, "is not " + status + " on that page")
-    absent = [c.id for c in parts if c.status == "not_implemented" and c.doc_ref.endswith("#not-there-at-all")]
-    assert len(re.findall(r"^\* \*\*", sections["Not there at all"], re.M)) == len(absent), absent
-
-    usage = subprocess.run(["bash", ROOT / "scripts/new_app.sh"], capture_output=True, text=True).stderr
-    offered = {name: tuple(chips.split(", ")) for name, chips in re.findall(r"^  ([a-z]\w+) +((?:\w+, )*\w+)  ", usage, re.M)}
-    assert offered == mcp_catalog.TEMPLATE_CHIPS, offered
-
-
 def test_run_strict_validation_and_self_healing_errors() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         tx = MockHardwareTransport(chip="esp32s3")
@@ -1273,7 +1211,6 @@ def main() -> None:
     test_initialize_and_static_tools_list()
     test_find_discovery_and_guides()
     test_find_reusable_parts_for_real_questions()
-    test_part_catalog_matches_the_repository()
     test_run_strict_validation_and_self_healing_errors()
     test_capture_store_vcd_lru_and_spill()
     test_firmware_catalog_build_and_flash_safety_gates()

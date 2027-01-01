@@ -63,7 +63,7 @@ What an entry in `capabilities` says:
 
 A question in words gets up to four entries with everything in them. Others that fit are named in `more_capabilities`, and `find("driver:<id>")` opens any of them. Nothing of this is in `tools/list`, so it costs no tokens until an agent asks.
 
-The entries are in [mcp_catalog.py](../host/mcp_catalog.py). [The test](../tests/test_mcp_server.py) compares their paths, functions, numbers, levels and status with the headers and pages that they come from. If you change one of those, change the entry, too.
+The entries are in [mcp_catalog.py](../host/mcp_catalog.py), written by hand from the headers and from the pages in this folder. If you change one of those, change the entry, too.
 
 ## Gated Tool Suite
 

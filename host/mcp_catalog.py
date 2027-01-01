@@ -432,8 +432,8 @@ GUIDES_BY_ID: dict[str, GuideSpec] = {g.id: g for g in WORKFLOW_GUIDES}
 class CapabilitySpec:
     """A part of this project that a new program can call, that only a demo has so far, or that is missing.
 
-    The status is that of docs/DEVELOPER_CAPABILITIES.md. tests/test_mcp_server.py compares every path, anchor, declaration,
-    number and evidence level in here with the files that they come from.
+    The status is that of docs/DEVELOPER_CAPABILITIES.md, and the rest comes from the headers and the other pages in docs/.
+    Whoever changes one of those has to change the entry, too.
     """
 
     id: str
