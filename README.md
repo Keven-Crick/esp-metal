@@ -1,7 +1,5 @@
 # esp-metal
 
-This project has no coin or token. Any that uses its name or links here isn't ours.
-
 Build an ESP32 program that starts directly from flash, or load a temporary instrument into RAM. Both use [one freestanding C99 and assembly core](baremetal/README.md), with no SDK, RTOS, libc, libgcc or linked ROM routines. The chip still starts through its mask ROM.
 
 **[Start here: your own program on an ESP32](docs/GETTING_STARTED.md)** | [Reference](SKILL.md) | [Toolkit guide](docs/TOOLKIT_GUIDE.md) | [Web console](web/index.html) | [Live receiver](docs/C5_RADIO.md) | [Logic analyzer](web/logic.html) | [Safety](DISCLAIMER.md) | [Bench results](docs/BENCH_RESULTS.md) | [Radio evidence](docs/RF_EVIDENCE.md) | [Exact image evidence](docs/PROVENANCE.md)
