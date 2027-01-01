@@ -402,6 +402,30 @@ The images that `scripts/new_app.sh` and `make` give for `game_2d`, `gfx_display
 * **Without a PC:** on S3 and C3 the programs were loaded with `esptool`, and the port stayed closed for 15 s. They went on, and the start-up text arrived complete once it was opened. They also went on when something opened the port for only 20 ms, but that can take the text away. In all these cases, the longest time between two blocks of sound was 7.987 ms, which is the length of one. A version of `gfx_display` with the largest possible number of errors also went on when the PC left after 3 s: at most 2.05 ms passed from one picture to the next.
 * **Rates:** S3 and C3 play 16,026 samples per second and not 16,000, as computed, so the notes are 3 cents too high. The classic ESP32 plays 16,000. By the clock of the PC it was 16,000.4, because the crystal of this board is 23 ppm fast.
 
+## ADC and PWM to call (L3)
+
+[adc_pwm_main.c](../bench/firmware/adc_pwm_main.c) calls every function in [ebm_adc.h](../baremetal/drivers/ebm_adc.h) and [ebm_pwm.h](../baremetal/drivers/ebm_pwm.h) and checks what comes of it. It ran from RAM on a XIAO ESP32-S3, an ESP32-C3 and a classic ESP32 (ESP32-D0WD-V3), once each and with nothing connected to the pins. Every check was right. The flash was the same before and after, by the checksum that the chip computes of it. How to build these images is at the top of the program.
+
+| Image | SHA-256 | Checks |
+|---|---|---:|
+| `adc_pwm_main`, S3 | `9187b92e5743d05fc61a808639d2e6bc0da215a38e43679a27479981a697c924` | 53 |
+| `adc_pwm_main`, C3 | `ac9529f378370f6a78522fa81a7c36295ddc54707b7b4eeabdbe4243138203e8` | 46 |
+| `adc_pwm_main`, ESP32 | `991de446d9c038f82c5293b91404d545d0e051066e4c2e8f5154c68bbeaf6ba2` | 37 |
+
+| | ESP32-S3 | ESP32-C3 | Classic ESP32 |
+|---|---|---|---|
+| Time for one reading | 7.3 us | 23.7 us | 8.9 us |
+| How far 1,000 raw readings of one voltage are apart | 17 | 11 | 8 |
+| One voltage in range 2 and in range 3 | 1,464 and 1,454 mV | 1,508 and 1,510 mV | 1,426 and 1,432 mV |
+| Samples without a gap, in 10 s | 833,280, none missing | 833,280, none missing | not on this chip |
+
+* **The right pin is read.** The chip's own weak resistors pulled one pin after the other to 3.3 V, and all others to 0 V. Each time, only that pin read high. That covers GPIO1 to 10 on the S3, GPIO0 to 4 on the C3, and GPIO32 and 33 on the classic ESP32. Its GPIO34 to 39 have no such resistors. Left open, they read 0 to 22, which does not show whether they are the right pins.
+* **No sample is missing.** The resistors moved the pin at random moments, timed by the CPU, and each step showed up at the sample that belongs to its time: 6,391 steps on the S3 and 6,432 on the C3 at 83,333 samples per second, and more at 50,000, 1,000 and 611. It was the same for 4 seconds beside I2S sound and pictures for an SPI display, and these two had no error either. A program that came too late was told so, and could start again.
+* **PWM has the right frequency and duty.** The program watched the pins with the CPU's clock. From 10 to 200,000 Hz, the frequency was the one that `ebm_pwm_start()` returns, and the mean pulse was at most 30 ns off. 1 and 10 MHz were right as well. So were servo pulses of 1, 1.5 and 2 ms, and all channels at once with four frequencies.
+* **A change comes with the next period, without a glitch.** For 2,000 periods, the duty jumped at random moments: 2,005 times on the S3, 2,025 on the C3 and 677 on the classic ESP32. Every pulse was complete, and had the duty that was set last before it began. Only changes in the last 2 us before a pulse were left out of this check.
+* **On the classic ESP32, the next change has to wait.** At 1,000 Hz, the second and the third of three changes in a row took 2.0 ms each. Those are two periods. On S3 and C3 each took less than 1 us.
+* **Not shown:** how exact the millivolts are, because nobody has compared them with a voltmeter. Ranges 0 and 1, except that they end where they should. How exact the frequency is, because one crystal clocks both the PWM and the CPU. Anything with a light, a servo or a motor, and a start from flash.
+
 ## Starting after a real power-up
 
 A USB reset is not a power-up: the always-on part of the chip keeps its settings. So the power of five boards was cut by hand, with [a test program](../bench/README.md#does-an-image-start-from-real-power-up) that starts the same way as the starter. The Heltec ran `heltec_park`. This was before the fixes below.

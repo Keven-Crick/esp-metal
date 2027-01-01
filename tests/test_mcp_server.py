@@ -293,14 +293,14 @@ def test_find_reusable_parts_for_real_questions() -> None:
     def parts(query: str, **kwargs) -> dict[str, dict]:
         return {c["id"]: c for c in _find(query, **kwargs)["capabilities"]}
 
-    # From a sensor to the PC: the ADC is only a demo, and the fast USB link has a catch.
+    # From a sensor to the PC: the ADC has its own DMA channel, and the fast USB link has a catch.
     for query in (
         "continuous sensor data esp32 s3 filtering send to computer",
         "I need to continuously process sensor data on an ESP32-S3, perform filtering and send the results to a computer. "
         "What existing components should I use?",
     ):
         got = parts(query)
-        assert got["adc"]["status"] == "demo_only" and "live_scope_main.c" in str(got["adc"]["template_or_example"]) and got["adc"]["missing"]
+        assert got["adc"]["status"] == "ready_to_call" and got["adc"]["header"].endswith("/ebm_adc.h") and "GDMA channel 2" in str(got["adc"]["conflicts_and_quirks"])
         assert got["pie-dsp"]["status"] == "ready_to_call" and got["pie-dsp"]["header"] == "baremetal/dsp/pie_kernels.h"
         assert any("ebm_pie_fir_q15(" in s for s in got["pie-dsp"]["signatures"])
         stream = got["capture-stream"]
@@ -326,7 +326,7 @@ def test_find_reusable_parts_for_real_questions() -> None:
     assert {i: c["status"] for i, c in got.items()} == dict.fromkeys(("flash-storage", "sleep", "battery-gauge"), "not_implemented")
 
     for query, first in (
-        ("usb 63 bytes", "capture-stream"), ("read adc knob", "adc"), ("drive qspi display", "spi-display"), ("st7789", "spi-display"),
+        ("usb 63 bytes", "capture-stream"), ("read adc knob", "adc"), ("move a servo", "pwm"), ("drive qspi display", "spi-display"), ("st7789", "spi-display"),
         ("connect to wifi and publish mqtt", "wireless-stacks"), ("undefined reference to memcpy", "c-library"), ("send CAN frames", "can-bus"),
         ("driver:simd fir", "pie-dsp"), ("driver:capture_stream", "capture-stream"), ("app:split_bank", "dual-core"), ("driver:gpio chip:s3", "gpio"),
     ):

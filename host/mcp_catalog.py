@@ -481,6 +481,7 @@ LEVEL_SCALE = (
 _READY = "docs/DEVELOPER_CAPABILITIES.md#ready-to-call"
 _DEMO = "docs/DEVELOPER_CAPABILITIES.md#only-inside-a-demo-or-a-self-test"
 _ABSENT = "docs/DEVELOPER_CAPABILITIES.md#not-there-at-all"
+_ADC_PWM = "docs/BENCH_RESULTS.md#adc-and-pwm-to-call-l3"
 _PILLARS = "docs/BENCH_RESULTS.md#simultaneous-3-channel-gdma-stress--other-verified-pillars"
 _ACCEL = "docs/BENCH_RESULTS.md#accelerator-suite-accel_suite-l3-and-l4"
 _GRAPHICS = (
@@ -490,7 +491,8 @@ _GRAPHICS = (
 _SPI_DMA = "Takes GPSPI2 and GDMA channel 0. So do the displays, sx1262_rx.h and spi_uart_loop.c: one of them at a time."
 _TG0 = "Takes timer TG0/T0, which irq_start() needs as well: use only one of them."
 _DMA_MAP = (
-    "GDMA channel 0 is for the displays and SPI, channel 1 for I2S sound. The ADC demos reset all channels when a capture starts."
+    "GDMA channel 0 is for the displays and SPI, channel 1 for I2S sound, channel 2 for ebm_adc.h. "
+    "The demos with ADC code of their own reset all channels when a capture starts."
 )
 
 CAPABILITIES: tuple[CapabilitySpec, ...] = (
@@ -1187,59 +1189,77 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
             "Nothing may move in the first 3 s. A breathing rate needs 38 s without motion.",
         ),
     ),
-    # ---- Only inside a demo or a self-test ----
     CapabilitySpec(
         id="adc",
-        name="Read an analog pin with the ADC: a knob, a joystick, a sensor or a battery",
-        status="demo_only",
-        doc_ref=_DEMO,
-        keywords="adc analog analogue read knob potentiometer pot joystick slider sensor voltage light microphone measure sample sampling continuous oscilloscope scope",
+        name="Read an analog pin with the ADC, in millivolts: a knob, a joystick, a sensor or a battery. Or samples without a gap",
+        status="ready_to_call",
+        doc_ref=_ADC_PWM,
+        keywords="adc analog analogue read knob potentiometer pot joystick slider sensor voltage volts millivolts light microphone measure sample sampling continuous "
+        "oscilloscope scope",
         drivers=("adc", "sar_adc", "analog"),
-        chips={"s3": "Demos L4: single readings, and without gaps", "c3": "Demos L4: single readings", "esp32": "Demos L4: single readings"},
-        sources=(
-            "baremetal/apps/rf_sense_main.c", "baremetal/apps/live_scope_main.c", "baremetal/apps/mcp_rpc_main.c",
-            "baremetal/drivers/sar_adc_dma.c", "baremetal/drivers/adc_rate.h", "baremetal/core/adc.c",
+        chips={"s3": "L3", "c3": "L3", "esp32": "L3, single readings only"},
+        header="baremetal/drivers/ebm_adc.h",
+        sources=("baremetal/drivers/ebm_adc.c",),
+        signatures=(
+            "int ebm_adc_open(u32 pin, u32 range)", "i32 ebm_adc_read(u32 pin)", "i32 ebm_adc_read_mv(u32 pin, u32 times)", "i32 ebm_adc_to_mv(u32 pin, u32 reading)",
+            "u32 ebm_adc_start(ebm_adc_stream_t *s, u32 pin, u32 range, u32 hz, u32 samples)", "i32 ebm_adc_next(ebm_adc_stream_t *s, i16 *out)",
+            "void ebm_adc_stop(ebm_adc_stream_t *s)",
         ),
-        signatures=("u32 adc_start_value(void)",),
-        example="Single readings: adc_open() and adc_read() in baremetal/apps/rf_sense_main.c. Without gaps on the S3: adc_start() in baremetal/apps/live_scope_main.c. "
-        "For a first look without a program of your own, run esp_adc or esp_scope",
-        apps=("live_scope", "rf_sense", "mcp_rpc", "dsp_rmt"),
-        missing="Functions to call. In these demos pin and range are fixed, so copy their code into your program.",
+        example="The comments in the header, and bench/firmware/adc_pwm_main.c, which calls all of it. For a first look without a program of your own, run esp_adc or esp_scope",
         performance=(
-            "S3, one pin without gaps (live_scope): 83,333 samples per second, none of 49,999,360 lost in 10 minutes with the build before the current one",
+            "One reading takes 7.3 us on the S3, 23.7 us on the C3 and 8.9 us on the classic ESP32",
+            "Without a gap on S3 and C3: 83,333 samples per second for 10 s and none missing, also beside I2S sound and a display",
         ),
         quirks=(
-            "At most 83,333 samples per second (EBM_ADC_MAX_HZ). Above that, S3 and C3 can give samples twice or leave some out, and report no error.",
-            "Call adc_start_value() first on S3 and C3. Without it, 0 V reads about 1,960 on an S3 and 1,680 on a C3. Readings are raw codes up to 4,095, not volts.",
-            "live_scope_main.c, mcp_rpc_main.c and sar_adc_dma.c reset the whole GDMA when a capture starts, which also stops a display or I2S sound. "
-            "toolkit_stress_main.c runs the ADC on GDMA channel 2 beside both.",
-            "ebm_rng_hw_sample() takes the ADC away.",
-            "Never more than 3.3 V on a pin. An S3 measures up to 3.1 V.",
+            "Only these pins: GPIO1 to 10 on the S3, GPIO0 to 4 on the C3, GPIO32 to 39 on the classic ESP32.",
+            "Never more than 3.3 V on a pin. The widest range is 3. By Espressif's data sheets, it is good up to 2,900 mV on the S3, 2,500 on the C3 and 2,450 on the classic ESP32.",
+            "Nobody has compared the millivolts with a voltmeter yet. They come from the chip's own factory data, as in ESP-IDF.",
+            "Without a gap: one pin at a time, not on the classic ESP32, and at most 83,333 samples per second (EBM_ADC_MAX_HZ). It takes GDMA channel 2. "
+            "Your program may be two blocks late at most, otherwise ebm_adc_next() returns -1 and the stream has ended.",
+            "Open your pins again after ebm_rng_hw_sample() and ebm_dual_spec_capture(), which also use the converter and then switch it off.",
+            "Do not add sar_adc_dma.c or the ADC code of live_scope_main.c and mcp_rpc_main.c: these reset the whole GDMA, which also stops a display or I2S sound.",
         ),
     ),
     CapabilitySpec(
         id="pwm",
-        name="PWM: dim a light, drive a servo or a motor",
-        status="demo_only",
-        doc_ref=_DEMO,
-        keywords="pwm ledc dim dimmer dimming brightness servo motor fan h-bridge mcpwm duty frequency robot buzzer esc stepper",
-        drivers=("pwm", "ledc", "mcpwm", "servo", "motor"),
-        chips={"s3": "Demos L4: LEDC and MCPWM", "c3": "Demo L4: LEDC", "esp32": "Demo L4: LEDC"},
-        sources=(
-            "baremetal/apps/mcp_rpc_main.c", "baremetal/drivers/mcp_rpc_core.h", "baremetal/drivers/mcp_rpc_core.c",
-            "baremetal/drivers/mcpwm_hw.h", "baremetal/drivers/mcpwm_hw.c",
+        name="PWM: dim a light, move a servo, or set the speed of a motor behind a driver chip",
+        status="ready_to_call",
+        doc_ref=_ADC_PWM,
+        keywords="pwm ledc dim dimmer dimming brightness servo motor fan duty frequency robot buzzer esc pulse",
+        drivers=("pwm", "ledc", "servo", "motor"),
+        chips={"s3": "L3", "c3": "L3", "esp32": "L3"},
+        header="baremetal/drivers/ebm_pwm.h",
+        sources=("baremetal/drivers/ebm_pwm.c",),
+        signatures=(
+            "u32 ebm_pwm_start(u32 channel, u32 pin, u32 hz)", "void ebm_pwm_duty(u32 channel, u32 duty)", "void ebm_pwm_pulse(u32 channel, u32 us)",
+            "void ebm_pwm_stop(u32 channel)",
         ),
-        signatures=("int ebm_mcp_calc_pwm(u32 src_hz, u32 freq_hz, u32 duty_pct, ebm_pwm_plan_t *out)",),
-        example="The LEDC part of baremetal/apps/mcp_rpc_main.c. To try a pin without a program of your own, run esp_pwm",
-        apps=("mcp_rpc", "dsp_rmt"),
-        missing="Functions to call. ebm_mcp_calc_pwm() only does the arithmetic, and mcpwm_hw.h only offers its self-test.",
+        example="The comments in the header, and bench/firmware/adc_pwm_main.c, which calls all of it. To try a pin without a program of your own, run esp_pwm",
         performance=(
-            "esp_pwm on S3, C3 and classic ESP32: 10 kHz gives 20 edges in 2 ms at the pin",
-            "MCPWM self-test on the S3, looped back inside the chip: 50 Hz servo pulses, and a 20 kHz H-bridge with 1.0 us dead time and no overlap",
+            "Seen at the pin on S3, C3 and classic ESP32: 10 Hz to 10 MHz, servo pulses at 50 Hz, and all channels at once with four frequencies",
         ),
         quirks=(
-            "The LEDC code takes 100 Hz to 10 MHz. So the 50 Hz of a servo only exist in the MCPWM self-test (S3).",
+            "Eight channels, six on the C3, with at most four different frequencies at the same time. From 10 Hz to 10 MHz.",
+            "At most 8,192 steps. Above 4,882 Hz they get fewer: at 20,000 Hz there are 1,024, and 2,048 on the classic ESP32.",
+            "Classic ESP32: a change keeps its channel busy for up to two periods, and the next one waits for that. So change a servo at most 25 times per second.",
+            "A pin gives 3.3 V and a few milliamperes. Servos and motors need their own supply, and motors a driver chip.",
+            "The chip looks at some pins when it starts: the header names them. The flash, USB and the serial port of the PC are refused.",
         ),
+    ),
+    # ---- Only inside a demo or a self-test ----
+    CapabilitySpec(
+        id="h-bridge",
+        name="Switch the transistors of an H-bridge: two outputs that are never on at the same time",
+        status="demo_only",
+        doc_ref=_DEMO,
+        keywords="mcpwm h-bridge hbridge half-bridge dead time deadtime complementary brushless bldc inverter motor transistors mosfet",
+        drivers=("mcpwm", "h_bridge"),
+        chips={"s3": "Self-test L4"},
+        sources=("baremetal/drivers/mcpwm_hw.h", "baremetal/drivers/mcpwm_hw.c"),
+        example="The self-test in baremetal/drivers/mcpwm_hw.c",
+        apps=("dsp_rmt",),
+        missing="Functions to call. mcpwm_hw.h only offers its self-test. If a driver chip switches the transistors, pwm is enough.",
+        performance=("Looped back inside the chip: 20 kHz with 1.0 us dead time and no overlap",),
     ),
     CapabilitySpec(
         id="spi-display",
@@ -1450,7 +1470,7 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
         keywords="battery batteries gauge level charge charger charging lipo axp2101 pmu portable handheld percent fuel",
         drivers=("battery", "pmu", "charger"),
         missing="Nothing tells you how full a battery is. Of the AXP2101 on the Waveshare board only the ID has been read. The C5 bring-up reads a raw value "
-        "on a XIAO ESP32-C5 (c5_xiao_bat_probe()), not volts. A divider on an analog pin needs adc, which is demo_only.",
+        "on a XIAO ESP32-C5 (c5_xiao_bat_probe()), not volts. With a divider on an analog pin, adc gives its voltage.",
     ),
     CapabilitySpec(
         id="wireless-stacks",
@@ -1510,7 +1530,7 @@ CHIP_PROFILES: dict[str, ChipProfile] = {
         quirks=(
             "Call ebm_pie_dsp_enable() once on each core before vector code, and align its buffers to 16 bytes.",
             "Octal PSRAM: call ebm_opi_safe_handoff() before you stop, or other firmware can fail until the power has been off. An S3R2 has 2 MiB of another kind.",
-            "The ADC gives wrong samples without an error above 83,333 per second, and needs adc_start_value() first.",
+            "The ADC gives wrong samples without an error above 83,333 per second, and needs adc_start_value() first. ebm_adc.h takes care of both.",
             _DMA_MAP,
             "Timer TG0/T0 is in irq_start() and in timestamp-clock: use only one of them.",
             "USB is on GPIO19 and GPIO20. usb-otg-bulk takes the serial port away while it runs.",
@@ -1525,7 +1545,7 @@ CHIP_PROFILES: dict[str, ChipProfile] = {
         tested_on="An ESP32-C3 board",
         quirks=(
             "No float at all: any use of it does not link.",
-            "The ADC gives wrong samples without an error above 83,333 per second, and needs adc_start_value() first.",
+            "The ADC gives wrong samples without an error above 83,333 per second, and needs adc_start_value() first. ebm_adc.h takes care of both.",
             _DMA_MAP,
             "Timer TG0/T0 is in irq_start() and in timestamp-clock: use only one of them.",
             "USB is on GPIO18 and GPIO19.",

@@ -5,7 +5,8 @@ For each part of this project, this page says whether you can call it from your 
 
 * **A small 2D game on an ESP32-S3: yes.** Drawing, a display, touch, keys from the PC and sound are there to call. Start with the template `game_2d`.
 * **A synthesizer on an ESP32-S3, ESP32-C3 or classic ESP32: yes,** up to the input of an amplifier. Start with `synth_audio`. Knobs, MIDI and effects are missing.
-* **A handheld that runs on a battery: not yet.** It could not save a score, read its battery or sleep.
+* **An instrument, a sensor or a small robot on an ESP32-S3, ESP32-C3 or classic ESP32: partly.** Analog pins, PWM for lights and servos, I2C and plain pins are there to call. Encoders, CAN and SPI chips other than displays are not.
+* **A handheld that runs on a battery: not yet.** It could not save a score or sleep. It can read its battery if the board connects that to an analog pin.
 * **Nobody has looked at a picture or listened to a sound from this code yet.** Both were only checked through registers, DMA and checksums.
 
 **Levels:** L2 is only built. L3 has run on a board from RAM. L4 has also started from flash after at least two resets, and L5 did so on two boards ([more](BENCH_RESULTS.md#evidence-by-chip-and-mode)). A level belongs to the exact image that ran. Your own program starts at L2, even if it is made of L4 parts.
@@ -42,6 +43,8 @@ These were stuck inside demo programs, and now you can call them. What is L3 her
 |---|---|---|---|---|
 | **Pictures larger than the RAM.** They are drawn in strips. While DMA sends one strip, your program already draws the next | [gfx/ebm_screen.h](../baremetal/gfx/ebm_screen.h), `screen.c` | The frame loop of the [game demo](../baremetal/apps/game_demo_s3_main.c), which needed both cores for that | S3, C3 | Drawing: S3 L3. Sending meanwhile, and the C3: L2 |
 | **The Waveshare display with one call:** `ebm_panel_start_amoled18()`. `ebm_panel_start_window_dma()` sends without waiting for the end | [drivers/qspi_display.h](../baremetal/drivers/qspi_display.h) | Steps in `main()` of the same demo | S3. Sending also C3 | L2. On an S3 without this display it returned 0, as it should |
+| **The voltage on a pin,** for a knob, a joystick, a sensor or a battery: `ebm_adc_open()` and `ebm_adc_read_mv()`. Samples without a gap: `ebm_adc_start()` and `ebm_adc_next()` | [drivers/ebm_adc.h](../baremetal/drivers/ebm_adc.h), `ebm_adc.c` | Three demos had their own copies, with a fixed pin or range and only raw readings | S3, C3, ESP32. Without a gap: S3, C3 | [L3](BENCH_RESULTS.md#adc-and-pwm-to-call-l3). Nobody has compared the millivolts with a voltmeter. On the classic ESP32, only GPIO32 and 33 were shown to be the right pins |
+| **PWM,** for a light, a servo or a motor behind a driver chip: `ebm_pwm_start()`, `ebm_pwm_duty()` and `ebm_pwm_pulse()` | [drivers/ebm_pwm.h](../baremetal/drivers/ebm_pwm.h), `ebm_pwm.c` | One channel inside `mcp_rpc`, and only from 100 Hz on, so not for servos | S3, C3, ESP32 | [L3](BENCH_RESULTS.md#adc-and-pwm-to-call-l3), as the chip itself sees its pins. No light, servo or motor was connected |
 | **Large text, and numbers** | [gfx/ebm_gfx.h](../baremetal/gfx/ebm_gfx.h) | Only 8 x 8 pixels, and the demo wrote its numbers itself | All six | S3 L3. The others L2 |
 | **Sound without an end:** `ebm_i2s_ring_start()` and `ebm_i2s_ring_next()` | [audio/ebm_audio.h](../baremetal/audio/ebm_audio.h) | The demos sent single blocks, with a gap in between | S3, C3 | L3 |
 | **A key from the PC without waiting:** `try_get()`. And `can_print()`, which tells whether a line goes out without waiting | [core/ebm.h](../baremetal/core/ebm.h) | Four demos had their own copy. On S3 and C3, every byte printed without a PC costs 0.2 s | S3, C3, ESP32. `try_get()` also C5 | L3. C5 L2 |
@@ -52,8 +55,7 @@ This code has run on real boards, unless it says otherwise. But you would have t
 
 | You want | What there is | What is missing |
 |---|---|---|
-| To read a knob, a joystick or a battery | Single ADC readings in [rf_sense_main.c](../baremetal/apps/rf_sense_main.c) (S3, C3, ESP32), and without gaps in [live_scope_main.c](../baremetal/apps/live_scope_main.c) (S3) | Functions to call. Pin and range are fixed |
-| To dim a light, or drive a servo or a motor | PWM in [mcp_rpc_main.c](../baremetal/apps/mcp_rpc_main.c) (S3, C3, ESP32), and for motors in [mcpwm_hw.c](../baremetal/drivers/mcpwm_hw.c) (S3) | Functions to call. `mcpwm_hw.h` only offers its self-test |
+| To switch the transistors of an H-bridge for a motor: two outputs that are never on at the same time | The self-test in [mcpwm_hw.c](../baremetal/drivers/mcpwm_hw.c) (S3), at 20 kHz with a pause of 1 us | Functions to call. `mcpwm_hw.h` only offers that self-test |
 | An ordinary SPI display | Settings for ST7789, ILI9341 and ST77922 in [qspi_display.h](../baremetal/drivers/qspi_display.h) (S3, C3) | **Nobody has connected one yet.** Expect to adjust offsets and colours |
 | LED strips or infrared | Pulses for WS2812B and NEC in [rmt_hw.h](../baremetal/drivers/rmt_hw.h) (S3, C3) | Sending alone: it also receives on the same pin. And its 47 pulses are enough for one LED only |
 | A rotary encoder | [pcnt_hw.c](../baremetal/drivers/pcnt_hw.c) (S3, ESP32) | Everything but the self-test |
