@@ -371,6 +371,25 @@ def test_find_reusable_parts_for_real_questions() -> None:
         assert "capabilities" not in _find(query, **kwargs), query
 
 
+def test_a_card_only_names_what_the_chip_has() -> None:
+    """A function that a header has for one chip of a card but not for another has to be in lacks. The preprocessor knows, so a changed header shows up here."""
+    flags = {"s3": "S3", "c3": "C3", "esp32": "LX6", "c5": "C5", "c6": "C6", "p4": "P4"}
+    folders = [f"-I{ROOT / folder}" for folder in ("baremetal/core", "baremetal/drivers", "baremetal/dsp", "baremetal/gfx", "baremetal/audio", "baremetal/radio", "usb/include")]
+    for c in mcp_catalog.CAPABILITIES:
+        names = {m[1] for s in (*c.signatures, *c.more_signatures) if (m := re.search(r"(\w+)\(", s))}
+        has = {}
+        for chip in c.chips if c.header and names else ():
+            argv = ["cc", "-E", "-dD", *folders, "-DEBM_HOST", f"-D{flags[chip]}", "-DCPU_MHZ=240", "-DXTAL_MHZ=40", "-DHF=0", str(ROOT / c.header)]
+            text = subprocess.run(argv, capture_output=True, text=True, check=True).stdout
+            has[chip] = {name for name in names if re.search(rf"\b{name}\s*\(", text)}
+        for chip in has:
+            assert set.union(*has.values()) - has[chip] == set(c.lacks.get(chip, ())), (c.id, chip)
+
+    for detail in ({}, {"detail": "full"}):
+        with_stream = {chip: "ebm_adc_start(" in str(_find(f"chip:{chip} driver:adc", **detail)["capabilities"][0]["api"]) for chip in ("s3", "c3", "esp32")}
+        assert with_stream == {"s3": True, "c3": True, "esp32": False}, with_stream
+
+
 def test_several_drivers_in_one_program() -> None:
     def compose(chip: str, drivers: str, template: str = "starter") -> dict:
         """As scripts call it, from any folder."""
@@ -1463,6 +1482,7 @@ def main() -> None:
     test_initialize_and_static_tools_list()
     test_find_discovery_and_guides()
     test_find_reusable_parts_for_real_questions()
+    test_a_card_only_names_what_the_chip_has()
     test_several_drivers_in_one_program()
     test_commands_from_any_folder()
     test_build_of_your_own_project()

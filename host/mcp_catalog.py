@@ -451,6 +451,7 @@ class CapabilitySpec:
     sources: tuple[str, ...] = ()  # if it is ready, all that has to be linked. Otherwise where to copy from
     signatures: tuple[str, ...] = ()  # the functions that most programs need
     more_signatures: tuple[str, ...] = ()  # others, for detail="full"
+    lacks: dict[str, tuple[str, ...]] = field(default_factory=dict)  # for a chip, those of these functions that its header does not have
     quirk: str = ""  # what a caller has to know. Every answer has it, so it is short
     resource_claims: dict[str, str] = field(default_factory=dict)  # the hardware that it takes, each with the driver that does so
     pins: str = ""  # those that it always takes, or YOUR_PINS
@@ -1296,6 +1297,7 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
         more_signatures=(
             "void ebm_adc_stop(ebm_adc_stream_t *s)", "int ebm_adc_pull_up(u32 pin, int on)",
         ),
+        lacks={"esp32": ("ebm_adc_start", "ebm_adc_next", "ebm_adc_stop", "ebm_adc_pull_up")},
         quirk="GPIO: S3 1-10, C3 0-4, ESP32 32-39, max 3.3 V. range 0-3 (widest). Open pin: 1-29 mV while sampled, filters can go below 0. "
         "Only S3, C3: streams, 611-83,333 Hz, 1-256 raw samples a block; ebm_adc_next(): 1 block in out, 0 not yet, -1 samples lost; "
         "ebm_adc_pull_up(pin, 1) after open/start: raw 4,095.",
@@ -2884,11 +2886,13 @@ def _capability_card(c: CapabilitySpec, chips: list[str], full: bool) -> dict[st
     """What somebody needs to call a part. The full card also has the evidence, limits, measurements and examples."""
     files = [Path(p) for p in (c.header, *c.sources) if p]
     ready = c.status == "ready_to_call"
+    lacking = [set(c.lacks.get(chip, ())) for chip in chips if chip in c.chips]
+    absent = set.intersection(*lacking) if lacking else set()  # on none of the chips that were asked for
     card = {
         **_listed(c, chips),
         "inc": " ".join(p.name for p in files if p.suffix == ".h") if ready else "",
         "src": " ".join(_from_baremetal(p) for p in files if p.suffix in (".c", ".S") and (p.parts[1] != "core" or not ready)),
-        "api": [*c.signatures, *(c.more_signatures if full else ())],
+        "api": [s for s in (*c.signatures, *(c.more_signatures if full else ())) if s.partition("(")[0].split()[-1].lstrip("*") not in absent],
         "quirk": c.quirk,
         "measured": c.measured,
         "missing": c.missing,
