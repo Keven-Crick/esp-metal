@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Installs the MCP server of this project, so that a coding agent can use it without a checkout:
+#   uvx --from git+https://github.com/Keven-Crick/esp-metal esp-metal-mcp
+# It needs nothing but Python. To load, back up or flash a board it runs esptool: add  --with 'esptool>=5,<6'  behind uvx.
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "esp-metal"
+version = "0.2.0"
+description = "Bare-metal ESP32 toolkit for coding agents: an MCP server that finds drivers and chip quirks, builds firmware and uses real boards"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT OR Apache-2.0" # files that say so in their first line: only Apache-2.0
+license-files = ["LICENSE-MIT", "LICENSE-APACHE"]
+authors = [{ name = "Keven Crick" }]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/Keven-Crick/esp-metal"
+
+[project.scripts]
+esp-metal-mcp = "esp_metal.host.mcp_server:main"
+
+# The package esp_metal is this folder, because the server looks for the core, the boards and the list of tested images beside host/.
+[tool.setuptools]
+packages = ["esp_metal", "esp_metal.host"]
+package-dir = { "esp_metal" = ".", "esp_metal.host" = "host" }
+include-package-data = false # only what is listed here
+
+[tool.setuptools.package-data]
+esp_metal = ["baremetal/**", "usb/**", "boards/*.json", "bench/one_port_esptool.py", "docs/PROVENANCE.md", "docs/BENCH_RESULTS.md"]
+
+[tool.setuptools.exclude-package-data]
+esp_metal = ["baremetal/build/*", "*/__pycache__/*"]
