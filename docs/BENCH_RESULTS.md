@@ -426,6 +426,47 @@ The images that `scripts/new_app.sh` and `make` give for `game_2d`, `gfx_display
 * **On the classic ESP32, the next change has to wait.** At 1,000 Hz, the second and the third of three changes in a row took 2.0 ms each. Those are two periods. On S3 and C3 each took less than 1 us.
 * **Not shown:** how exact the millivolts are, because nobody has compared them with a voltmeter. Ranges 0 and 1, except that they end where they should. How exact the frequency is, because one crystal clocks both the PWM and the CPU. Anything with a light, a servo or a motor, and a start from flash.
 
+## SPI, UART, interrupts and timing to call (L3)
+
+[spi_uart_irq_main.c](../bench/firmware/spi_uart_irq_main.c) calls every function in [ebm_spi.h](../baremetal/drivers/ebm_spi.h), [ebm_uart.h](../baremetal/drivers/ebm_uart.h), [ebm_irq.h](../baremetal/drivers/ebm_irq.h) and [ebm_probe.h](../baremetal/drivers/ebm_probe.h) and checks what comes of it. It ran from RAM on a XIAO ESP32-S3, an ESP32-C3 and a classic ESP32 (ESP32-D0WD-V3), once each, and once more on the S3 and C3 with nobody reading on the PC. Every check was right. Nothing was connected to the pins: the chip heard itself, or its CPU played the other side. **With a real SPI chip or another serial device, this is still L2.** The flash was the same before and after, by the checksum that the chip computes of it. How to build these images is at the top of the program.
+
+| Image | SHA-256 | Checks |
+|---|---|---:|
+| `spi_uart_irq_main`, S3 | `4fe276b5f7af582d5b4d04bec2ac5bb6849e0a51012427027a9ba8f1fd3b3563` | 73 |
+| `spi_uart_irq_main`, C3 | `54fee8cde959da658303a98dcb20113e4534b9fce653010c85484273ebd1ce85` | 72 |
+| `spi_uart_irq_main`, ESP32 | `17b377afe69770392dbdcfe514ab06f167e8ddc920d2d6ba74095ddb993ad419` | 57 |
+
+| `ebm_probe.h` | ESP32-S3 | ESP32-C3 | Classic ESP32 |
+|---|---|---|---|
+| `EBM_PROBE_BEGIN()` and `EBM_PROBE_END()` together: mean, longest | 41, 41 cycles | 36, 42 cycles | 52, 52 cycles |
+| `EBM_PROBE_COUNT()`, `EBM_PROBE_GAUGE()`: mean | 7, 5 cycles | 6, 5 cycles | 8, 5 cycles |
+| A line: bytes with its end, mean and longest | 55.4, 59 | 53.6, 58 | 52.2, 58 |
+| `EBM_PROBE_EMIT()` with a line: mean, longest | 26.1, 26.3 us | 36.0, 37.5 us | 35.8, 37.3 us |
+| Dropped of 100 lines, somebody reads | 10 | 10 | 3 |
+| Dropped of 100 lines, nobody reads | 100, in 107 cycles each | 100, in 77 cycles each | not run. It cannot see that, and sends |
+| What these lines add to a build without `-DEBM_PROBE` | 0 bytes | 0 bytes | 0 bytes |
+
+The cycles move by a few from build to build. In the build before this one, a pair took 39 on the S3 and 50 on the classic ESP32.
+
+| Calls of your function | ESP32-S3 | ESP32-C3 | Classic ESP32 |
+|---|---|---|---|
+| 10,000 calls, 10 us apart: how far off from the first to the last | 0 ns | 12 ns | 0 ns |
+| 10 calls, 50 ms apart | 0 ns | 25 ns | 0 ns |
+| What one call by the timer costs the program, if the function only notes the time | 183 cycles, 0.76 us | 140 cycles, 0.88 us | 196 cycles, 1.23 us |
+| From the change of a pin to the function, 1,000 times | 1,237 to 1,241 ns | 975 ns | 2,443 ns |
+
+* **Without `-DEBM_PROBE`, nothing is left of these lines.** A program with them and the same program without them gave the same image, byte for byte, in RAM and in flash on all three chips.
+* **`EBM_PROBE_EMIT()` drops a line rather than wait.** The first ones are dropped even if somebody reads, because the text from the start-up has to go out first.
+* **Your function does not disturb the program it interrupts.** For one second, it was called 50,000 times in the middle of a computation, and every result was right. On the S3 and the classic ESP32, that computation also needs the CPU's special registers for loops, sums and shifts.
+* **No change of a pin was lost.** 1,000 pulses gave 1,000 calls for one direction and 2,000 for both, even with the shortest pulses that the CPU can make. It was the same for 20,000 changes on each of two pins at random moments, with the timer running as well.
+* **Every byte of the serial port was right,** from 300 to 5,000,000 baud, and its time was at most 0.08% off. So were 50,000 bytes at 921,600 baud beside 50,000 interrupts per second. By Espressif's list of errors, an interrupt that hits the read of a byte can stop the whole classic ESP32 (CPU-3.21). We have not seen that happen, and the driver keeps interrupts away from that read. Another port, played by the CPU at 9,600 baud, sent and understood all 256 values.
+* **`ebm_uart_flush()` returns when the last bit has left,** at all of these rates, and at most 20 us later.
+* **If your program comes too late for the serial port, it gets no wrong bytes.** The chip keeps 128 and then writes over the oldest. The driver drops them all, `ebm_uart_lost()` counts it, and everything after that was right. That also held for 200 streams at 5,000,000 baud that were too late once or twice.
+* **A new start of the port drops what was not fetched or sent yet,** in five cases with up to 127 unread and 120 unsent bytes. On the classic ESP32, that took up to 0.25 ms, because its unsent bytes have to run out first. They do so with the pin released.
+* **SPI was right from 1 to 40 MHz,** with 1 to 2,000 bytes at a time. In all four modes, a chip that the CPU played at 78 kHz got 150 bytes and sent 150. 2,000 bytes at 40 MHz take 754 us on the S3 and 811 us on the C3, and 400 us of that are the bits themselves.
+* **GPIO38 to 40 of the S3 are free once you use them.** A program in RAM starts with the chip driving all three, for an external USB part. Each of the three drivers lets go of its pin.
+* **Not shown:** real SPI chips and serial devices, and long wires. How exact the rates are, because one crystal clocks the ports and the CPU. A start from flash, and more than one board of each kind.
+
 ## Starting after a real power-up
 
 A USB reset is not a power-up: the always-on part of the chip keeps its settings. So the power of five boards was cut by hand, with [a test program](../bench/README.md#does-an-image-start-from-real-power-up) that starts the same way as the starter. The Heltec ran `heltec_park`. This was before the fixes below.
