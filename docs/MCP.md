@@ -77,7 +77,7 @@ Answers are short, because an agent pays for every character: about 1,300 for on
 
 ### Several Parts in One Program
 
-If you ask with `driver:`, or if at least one part is ready, the answer also has `compose`: `includes`, `extra_src` and `extra_inc` for all of them together, each file once. **Check two fields before you build:**
+If you ask with `driver:`, or if at least one part is ready, the answer also has `compose`: `includes`, `extra_src` and `extra_inc` for all of them together, each file once. `extra_inc` also has the flags that a part needs, such as `-DEBM_PROBE`. **Check two fields before you build:**
 
 * **`ok`:** there are parts in `resolved`, and they go together.
 * **`complete`:** nothing that you asked for is missing. If it's `false`, `unresolved` has the names that are unknown or unclear, that your chip doesn't have, or that are only a demo. `warnings` says why. So `driver:adc driver:pwmm` gives you the ADC with `ok: true`, but `complete: false`.

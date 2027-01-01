@@ -54,7 +54,7 @@ These are parts to build from, not a finished game or synthesizer. Each row link
 | **Software-defined radios** | Raw I/Q from an ESP32-C5, filters for 8 or 16 million samples per second, and a bridge to programs that speak `rtl_tcp`. [Guide](docs/C5_RADIO.md), [example](baremetal/apps/live_sdr_c5_main.c) |
 | **Robots** | [PWM](baremetal/drivers/ebm_pwm.h) for servos and motor drivers, and [analog pins](baremetal/drivers/ebm_adc.h) for sensors. An H-bridge with dead time, quadrature counting and CAN are tested register code, so far only as self-tests: [H-bridge](baremetal/drivers/mcpwm_hw.c), [counter](baremetal/drivers/pcnt_hw.c), [CAN](baremetal/drivers/twai_hw.c) |
 
-GPIO, I2C, and AES-256, SHA-256, RSA and random numbers in hardware are there to call as well. Not every chip has every part: **[what is ready to call, and what is missing](docs/DEVELOPER_CAPABILITIES.md)**.
+GPIO, I2C, SPI, a second serial port, timers and pins that call your function, and AES-256, SHA-256, RSA and random numbers in hardware are there to call as well. Not every chip has every part: **[what is ready to call, and what is missing](docs/DEVELOPER_CAPABILITIES.md)**.
 
 ## Measured on real boards
 

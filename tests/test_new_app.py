@@ -165,6 +165,15 @@ def check_drivers(tmp):
         assert make_info(tmp / template)['ok']
     main.write_text('#error\n')
     assert not make_info(tmp / template)['ok']  # it does not tell about the image from before
+    for chip, drivers, more in (('s3', 'spi,uart,irq,probe', 'ebm_spi_init(4, 5, 6, 7, 1000000, 0);'), ('c3', 'spi,uart,irq,probe', 'ebm_spi_init(4, 5, 6, 7, 1000000, 0);'),
+                                ('esp32', 'uart,irq,probe', '')):
+        made = new_app(tmp / chip, 'starter', chip, '--drivers', drivers)
+        assert made.returncode == 0, made.stdout
+        main = tmp / chip / 'main.c'
+        main.write_text(main.read_text().replace('int main(void)\n{\n', 'static void tick(void *ctx) { (void)ctx; EBM_PROBE_COUNT(0, 1); }\n\nint main(void)\n{\n'
+                        f'    ebm_timer_irq_start(1000, tick, NULL);\n    ebm_uart_init(21, -1, 9600);\n    {more}\n    EBM_PROBE_EMIT();\n'))
+        info = make_info(tmp / chip)
+        assert info['ok'] and b'PROBE' in Path(info['binary_path']).read_bytes(), info  # so -DEBM_PROBE has reached the compiler
 
 
 def check_doctor(tmp):

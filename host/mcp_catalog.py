@@ -457,6 +457,7 @@ class CapabilitySpec:
     beside: dict[str, str] = field(default_factory=dict)  # what to watch out for if another part takes this hardware
     goes_with: tuple[str, ...] = ()  # it is no use without one of these
     replaces: str = ""  # the file of another part that its own takes the place of
+    flags: tuple[str, ...] = ()  # what the compiler needs besides the folders
     ram_only: bool = False
     template: str = "starter"  # one that has this part in it already
     example: str = ""
@@ -492,6 +493,7 @@ _READY = "docs/DEVELOPER_CAPABILITIES.md#ready-to-call"
 _DEMO = "docs/DEVELOPER_CAPABILITIES.md#only-inside-a-demo-or-a-self-test"
 _ABSENT = "docs/DEVELOPER_CAPABILITIES.md#not-there-at-all"
 _ADC_PWM = "docs/BENCH_RESULTS.md#adc-and-pwm-to-call-l3"
+_SPI_UART_IRQ = "docs/BENCH_RESULTS.md#spi-uart-interrupts-and-timing-to-call-l3"
 _PILLARS = "docs/BENCH_RESULTS.md#simultaneous-3-channel-gdma-stress--other-verified-pillars"
 _ACCEL = "docs/BENCH_RESULTS.md#accelerator-suite-accel_suite-l3-and-l4"
 _GRAPHICS = (
@@ -510,7 +512,7 @@ CONFIGURABLE = {
 }
 YOUR_PINS = "those that you choose"
 _DMA_MAP = (
-    "GDMA channels: 0 for displays and SPI, 1 for I2S sound, 2 for ebm_adc.h. The demos with ADC code of their own reset them all."
+    "GDMA channels: 0 for displays and the SX1262, 1 for I2S sound, 2 for ebm_adc.h. The demos with ADC code of their own reset them all."
 )
 
 CAPABILITIES: tuple[CapabilitySpec, ...] = (
@@ -520,7 +522,7 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
         name="Start-up, text to and from the PC, cycle counter, delays, temperature",
         status="ready_to_call",
         doc_ref=_READY,
-        keywords="hello world boot serial console print log uart key keyboard time millis micros wait tsens main skeleton",
+        keywords="hello world boot serial console print log key keyboard time millis micros wait tsens main skeleton",
         drivers=("serial", "tsens"),
         chips={"s3": "L5", "c3": "L4", "esp32": "L4", "c5": "L4", "c6": "L2", "p4": "L2"},
         header="baremetal/core/ebm.h",
@@ -554,7 +556,8 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
             "void ebm_gpio_out_enable(u32 pin, int en)", "void ebm_gpio_route_out(u32 pin, u32 sig, int force_oen)",
         ),
         quirk="Output: ebm_gpio_simple_out(4, 0), then ebm_gpio_write(4, 1). Button from GPIO5 to ground: ebm_gpio_pad_cfg(5, 1, 1, 0), and ebm_gpio_read(5) is 0 "
-        "while it is pressed. No pull-down, no interrupts. Classic ESP32: pins such as GPIO26 and GPIO33 need a resistor of their own.",
+        "while it is pressed. No pull-down. Interrupts: irq. Classic ESP32: pins such as GPIO26 and GPIO33 need a resistor of their own. S3: a program in RAM starts "
+        "with GPIO38 to 40 as outputs. To read one, also call ebm_gpio_route_out(38, EBM_GPIO_SIMPLE, 1).",
         pins=YOUR_PINS,
         apps=("mcp_rpc",),
         notes=(
@@ -1031,7 +1034,7 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
         name="Samples to the PC in checked EBM1 frames from any chip, and CRC-32C",
         status="ready_to_call",
         doc_ref="docs/USB_THROUGHPUT.md#wire-contract",
-        keywords="telemetry frame protocol send log samples computer pc host serial uart checksum crc crc32c ebm1",
+        keywords="telemetry frame protocol send log samples computer pc host serial checksum crc crc32c ebm1",
         drivers=("ebm1", "telemetry", "crc", "stream"),
         chips={"s3": "L4", "c3": "L4", "esp32": "L4", "c5": "L2", "c6": "L2", "p4": "L2"},
         header="baremetal/drivers/ebm_telemetry.h",
@@ -1346,6 +1349,145 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
             "The chip looks at some pins when it starts: the header names them. The flash, USB and the serial port of the PC are refused.",
         ),
     ),
+    CapabilitySpec(
+        id="spi",
+        name="SPI: exchange bytes with another chip",
+        status="ready_to_call",
+        doc_ref=_SPI_UART_IRQ,
+        keywords="spi master full duplex mosi miso sck sclk chip select cs cpol cpha shift register 74hc595 max6675 mcp3008 w25q",
+        drivers=("spi",),
+        chips={"s3": "L3 without wires. With a real SPI chip L2", "c3": "L3 without wires. With a real SPI chip L2"},
+        header="baremetal/drivers/ebm_spi.h",
+        sources=("baremetal/drivers/ebm_spi.c",),
+        signatures=(
+            "u32 ebm_spi_init(int sck_pin, int mosi_pin, int miso_pin, int cs_pin, u32 hz, u32 mode)",
+            "int ebm_spi_xfer(const u8 *tx, u8 *rx, u32 len)",
+        ),
+        more_signatures=(
+            "void ebm_spi_deinit(void)",
+        ),
+        quirk="ebm_spi_init() returns the real clock, or 0 if something is impossible: 78,125 Hz to 40 MHz, and up to 80 MHz to send only. mode 0-3. -1 for a line "
+        "that you do not need. tx NULL sends 0xff, rx NULL drops what comes in, and if nobody answers you read 0xff. Several chips: cs_pin -1, and switch a pin for "
+        "each yourself. Your program waits for the end.",
+        resource_claims={"GPSPI2": "ebm_spi"},
+        pins=YOUR_PINS,
+        example="At the top of the header. bench/firmware/spi_uart_irq_main.c calls every function",
+        measured="Right from 1 to 40 MHz inside the chip. No real SPI chip tried yet. 2,000 bytes at 40 MHz: 754 us (S3), 811 us (C3)",
+        performance=(
+            "Right from 1 to 40 MHz with 1 to 2,000 bytes at a time, and in all four modes at 78 kHz, with the CPU as the other chip",
+            "2,000 bytes at 40 MHz: 754 us on the S3 and 811 us on the C3. The bits themselves take 400 us",
+        ),
+        notes=(
+            "The chip itself was the other side. Nobody has connected a real SPI chip yet.",
+            "The commands of an SD card and a file system are missing. Displays have drivers of their own.",
+            "It uses no DMA. Between blocks of 64 bytes, the clock pauses for a few microseconds.",
+            "The pins of the flash and USB are refused. On an S3 with octal PSRAM, also leave out GPIO33 to 37.",
+        ),
+    ),
+    CapabilitySpec(
+        id="uart",
+        name="A second serial port: GPS, MIDI or another device",
+        status="ready_to_call",
+        doc_ref=_SPI_UART_IRQ,
+        keywords="uart serial port serial1 serial2 rs232 rs485 midi gps nmea modem baud 9600 31250 115200 rx tx",
+        drivers=("uart",),
+        chips={
+            "s3": "L3 without wires. With another device L2", "c3": "L3 without wires. With another device L2",
+            "esp32": "L3 without wires. With another device L2",
+        },
+        header="baremetal/drivers/ebm_uart.h",
+        sources=("baremetal/drivers/ebm_uart.c",),
+        signatures=(
+            "u32 ebm_uart_init(int tx_pin, int rx_pin, u32 baud)", "u32 ebm_uart_write(const u8 *buf, u32 len)", "u32 ebm_uart_avail(void)",
+            "u32 ebm_uart_read(u8 *buf, u32 max_len)",
+        ),
+        more_signatures=(
+            "void ebm_uart_flush(void)", "u32 ebm_uart_lost(void)", "void ebm_uart_deinit(void)",
+        ),
+        quirk="300 to 5,000,000 baud, 8N1, beside the port of the PC. ebm_uart_init() returns the real rate, or 0. -1 for a direction that you do not need. The chip keeps "
+        "128 bytes that came in, 11 ms at 115,200 baud. If one more comes before you read, all of them are lost, and ebm_uart_lost() counts it. If your program "
+        "is not back in time, read from ebm_timer_irq_start() (irq), and then only there.",
+        resource_claims={"UART1": "ebm_uart"},
+        pins=YOUR_PINS,
+        example="At the top of the header. bench/firmware/spi_uart_irq_main.c calls every function",
+        measured="Every byte right from 300 to 5,000,000 baud inside the chip. No other device tried yet",
+        performance=(
+            "Every byte was right from 300 to 5,000,000 baud, and its time at most 0.08% off. So were 50,000 bytes at 921,600 baud beside 50,000 interrupts per second",
+            "200 streams at 5,000,000 baud that were read too late once or twice: no wrong byte, and ebm_uart_lost() counted it",
+        ),
+        notes=(
+            "The chip itself was the other side. Nobody has connected another device yet.",
+            "The pull-up of the receiving pin only works on some pins of the classic ESP32: GPIO5, 16 to 19 and 21 to 23. GPIO34 to 39 can only receive.",
+            "ebm_uart_flush() waits until the last bit has left. Call it before ebm_uart_deinit().",
+            "The pins of the flash, USB and the PC are refused. With PSRAM, also leave out GPIO33 to 37 (S3, octal) or GPIO16 and 17 (classic ESP32).",
+        ),
+    ),
+    CapabilitySpec(
+        id="irq",
+        name="A timer or a pin that calls your function (interrupts)",
+        status="ready_to_call",
+        doc_ref=_SPI_UART_IRQ,
+        keywords="interrupt irq isr timer callback periodic tick alarm attachinterrupt handler event exti edge rising falling",
+        drivers=("timer", "irq", "interrupt"),
+        chips={"s3": "L3", "c3": "L3", "esp32": "L3"},
+        header="baremetal/drivers/ebm_irq.h",
+        sources=("baremetal/drivers/ebm_irq.c",),
+        signatures=(
+            "int ebm_timer_irq_start(u32 period_us, ebm_isr_fn_t fn, void *ctx)", "void ebm_timer_irq_stop(void)",
+            "int ebm_gpio_irq_attach(u32 pin, u32 edge, ebm_isr_fn_t fn, void *ctx)", "u32 ebm_irq_off(void)", "void ebm_irq_on(u32 before)",
+        ),
+        more_signatures=(
+            "void ebm_gpio_irq_detach(u32 pin)",
+        ),
+        quirk="static void tick(void *ctx): keep it short, without printing, float or SIMD. What it shares with your program is volatile. If that is more than one word, put "
+        "ebm_irq_off() and ebm_irq_on(before) around it. From 10 us on. edge: EBM_IRQ_RISING, EBM_IRQ_FALLING or EBM_IRQ_ANYEDGE. Button: first "
+        "ebm_gpio_pad_cfg(4, 1, 1, 2) (gpio). It bounces. Not together with irq_start().",
+        resource_claims={"TG0_T0": "ebm_irq", "CPU0_IRQ": "ebm_irq"},
+        pins=YOUR_PINS,
+        example="At the top of the header. bench/firmware/spi_uart_irq_main.c calls every function",
+        measured="A call costs 0.76 us (S3), 0.88 (C3), 1.23 (ESP32). From pin to function: 1.2, 1.0 and 2.4 us",
+        performance=(
+            "10,000 calls, 10 us apart: from the first to the last 0 ns off on S3 and classic ESP32, 12 ns on the C3",
+            "What a call by the timer costs your program: 183 cycles (0.76 us) on the S3, 140 (0.88 us) on the C3, 196 (1.23 us) on the classic ESP32",
+            "From the change of a pin to the function: 1,237 to 1,241 ns on the S3, 975 ns on the C3, 2,443 ns on the classic ESP32",
+            "20,000 changes on each of two pins at random moments, with the timer running: none was lost",
+        ),
+        notes=(
+            "It takes the timer and the table of interrupts of the first core. So do irq_start() in ebm.h, dac-audio and some self-tests. Use one of them at a time.",
+            "If the function takes longer than a period, calls get lost. Each change of a pin interrupts your program, also one in the other direction.",
+            "Classic ESP32: GPIO34 to 39 have no pull-ups, and GPIO36 and 39 see a false pulse whenever the ADC is switched on.",
+            "C6 and P4 only have irq_start(1000) and irq_count() in ebm.h, which count milliseconds. L2.",
+        ),
+    ),
+    CapabilitySpec(
+        id="probe",
+        name="How long the parts of your program take",
+        status="ready_to_call",
+        doc_ref=_SPI_UART_IRQ,
+        keywords="profile profiler profiling benchmark cycles latency jitter slow optimize bottleneck metric instrumentation trace",
+        drivers=("probe", "profiler"),
+        chips={"s3": "L3", "c3": "L3", "esp32": "L3"},
+        header="baremetal/drivers/ebm_probe.h",
+        flags=("-DEBM_PROBE",),
+        signatures=(
+            "EBM_PROBE_INIT()", "EBM_PROBE_BEGIN(slot)", "EBM_PROBE_END(slot)", "EBM_PROBE_COUNT(slot, delta)", "EBM_PROBE_GAUGE(slot, val)", "EBM_PROBE_EMIT()",
+        ),
+        quirk="slot 0-7. EBM_PROBE_EMIT() prints PROBE s0=120,31200,35877,31377 g1=5: for s0 how often, then shortest, longest and mean time in CPU cycles, and number 1. "
+        "It never waits. If nobody reads, the line is dropped, so leave out send_log(). Only a build with -DEBM_PROBE in EXTRA_INC measures. In any other, these "
+        "lines are gone.",
+        beside={"USB_SERIAL": "call EBM_PROBE_EMIT() only after the last packet, or the PC rejects the whole recording"},
+        example="At the top of the header",
+        measured="BEGIN and END together: 41 cycles (S3), 36 (C3), 52 (ESP32). Without the flag: 0 bytes",
+        performance=(
+            "EBM_PROBE_BEGIN() and EBM_PROBE_END() together: 41 cycles on the S3, 36 on the C3, 52 on the classic ESP32. Between builds it can be a few more or less",
+            "EBM_PROBE_EMIT() with a line: 26 us on the S3, 36 us on the others. If nobody reads, S3 and C3 drop it in 107 and 77 cycles",
+            "Without -DEBM_PROBE, the image is the same byte for byte as without these lines",
+        ),
+        notes=(
+            "Interrupts in between count as well. A time has to be shorter than 2^32 cycles, 17 s on the S3.",
+            "The classic ESP32 cannot see whether somebody reads, so it always sends.",
+        ),
+    ),
     # ---- Only inside a demo or a self-test ----
     CapabilitySpec(
         id="h-bridge",
@@ -1417,23 +1559,6 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
         performance=("4x quadrature counts 400, 0, -400 and 0. The 5 us filter removes 100 of 100 short pulses. That says nothing about cables or encoders",),
     ),
     CapabilitySpec(
-        id="spi-uart",
-        name="SPI chips such as SD cards, and a second serial port (MIDI, GPS)",
-        status="demo_only",
-        doc_ref=_DEMO,
-        keywords="spi sd card sdcard microsd flash chip sensor uart serial1 rs485 midi gps modem full duplex",
-        drivers=("spi", "uart", "sd"),
-        chips={"s3": "Self-test L4, looped back inside the chip", "c3": "Self-test L4, looped back inside the chip"},
-        header="baremetal/drivers/spi_uart_loop.h",
-        sources=("baremetal/drivers/spi_uart_loop.c",),
-        missing="Everything but the self-tests ebm_spi_loop_run_suite() and ebm_uart_loop_run_suite(), and a file system. The display driver can only send.",
-        resource_claims={"GPSPI2": "spi_uart_loop", "GDMA_CH0": "spi_uart_loop", "UART1": "spi_uart_loop"},
-        example="baremetal/apps/sec_bus_main.c",
-        apps=("sec_bus",),
-        performance=("Self-tests: SPI at 10, 20 and 40 MHz in both directions, UART1 at up to 2 Mbps",),
-        notes=("The self-test for SPI resets every DMA channel when it starts.",),
-    ),
-    CapabilitySpec(
         id="can-bus",
         name="CAN bus with TWAI",
         status="demo_only",
@@ -1447,22 +1572,6 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
         resource_claims={"TWAI": "twai_hw"},
         example="baremetal/apps/sec_bus_main.c",
         apps=("sec_bus", "toolkit_stress"),
-    ),
-    CapabilitySpec(
-        id="timer-callback",
-        name="A timer or a pin that calls your function (interrupts)",
-        status="demo_only",
-        doc_ref="baremetal/IRQ.md",
-        keywords="interrupt irq isr timer callback periodic tick alarm attachinterrupt handler event exti",
-        drivers=("timer", "irq", "interrupt"),
-        chips={"s3": "L4, counting only", "c3": "L4, counting only", "esp32": "L4, counting only", "c6": "L2, counting only", "p4": "L2, counting only"},
-        header="baremetal/core/ebm.h",
-        sources=("baremetal/core/irq.c", "baremetal/core/vectors.S"),
-        signatures=("void irq_start(u32)", "u32 irq_count(void)", "void irq_stop(void)"),
-        missing="A way to name your function: irq_start(1000) only counts milliseconds, and irq_count() reads them. There are no pin interrupts.",
-        resource_claims={"TG0_T0": "irq", "CPU0_IRQ": "irq"},
-        apps=("instrument", "starter", "accel_suite"),
-        notes=("The handler is written in assembly.",),
     ),
     CapabilitySpec(
         id="i2c-chips",
@@ -1556,13 +1665,13 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
     # ---- Not there at all ----
     CapabilitySpec(
         id="flash-storage",
-        name="Saving to flash: settings, high scores, files",
+        name="Saving to flash or an SD card: settings, high scores, files",
         status="not_implemented",
         doc_ref=_ABSENT,
-        keywords="save store write storage persist persistent nvs eeprom preferences littlefs spiffs fat filesystem flash score highscore",
-        drivers=("flash", "storage", "nvs", "filesystem", "eeprom"),
+        keywords="save store write storage persist persistent nvs eeprom preferences littlefs spiffs fat filesystem flash score highscore sd card sdcard microsd",
+        drivers=("flash", "storage", "nvs", "filesystem", "eeprom", "sd"),
         missing="Nothing in here writes to flash, and there are no files. Send the data to the PC (capture-stream, ebm1-frames), or take ESP-IDF or Arduino. "
-        "rtc-memory survives a reset, but not a power cut, and is only a self-test.",
+        "rtc-memory survives a reset, but not a power cut, and is only a self-test. An SD card needs commands and a file system on top of spi.",
     ),
     CapabilitySpec(
         id="sleep",
@@ -1643,7 +1752,8 @@ CHIP_PROFILES: dict[str, ChipProfile] = {
             "Octal PSRAM: call ebm_opi_safe_handoff() before you stop, or other firmware can fail until the power has been off. An S3R2 has 2 MiB of another kind.",
             "The ADC gives wrong samples without an error above 83,333 per second, and needs adc_start_value() first. ebm_adc.h takes care of both.",
             _DMA_MAP,
-            "Timer TG0/T0 is taken by irq_start() and by timestamp-clock.",
+            "Timer TG0/T0: use only one of irq, irq_start() and timestamp-clock.",
+            "A program in RAM starts with GPIO38 to 40 as outputs, meant for an external USB chip. spi, uart and irq free the pins that you give them.",
             "USB is on GPIO19 and GPIO20. usb-otg-bulk takes the serial port away while it runs.",
             "After a wrong address the chip stands still without a message, until you reset it.",
         ),
@@ -1658,7 +1768,7 @@ CHIP_PROFILES: dict[str, ChipProfile] = {
             "No float at all: any use of it does not link.",
             "The ADC gives wrong samples without an error above 83,333 per second, and needs adc_start_value() first. ebm_adc.h takes care of both.",
             _DMA_MAP,
-            "Timer TG0/T0 is taken by irq_start() and by timestamp-clock.",
+            "Timer TG0/T0: use only one of irq, irq_start() and timestamp-clock.",
             "USB is on GPIO18 and GPIO19.",
         ),
         doc_ref="docs/DEVELOPER_CAPABILITIES.md#limits-of-every-program",
@@ -1672,7 +1782,9 @@ CHIP_PROFILES: dict[str, ChipProfile] = {
             "Two cores that fetch code from one SRAM bank keep waiting for each other. In four jobs limited by that, they were 1.04x to 1.50x as fast as one core, "
             "and 1.98x to 2.00x with EBM_SRAM0: see sram0-code-bank.",
             "Pins such as GPIO26 and GPIO33 ignore the pull-up of gpio_hal.h, because theirs is in RTC_IO.",
-            "Timer TG0/T0 is taken by irq_start() and by dac-audio.",
+            "Timer TG0/T0: use only one of irq, irq_start() and dac-audio.",
+            "By Espressif's list of its errors, an interrupt that hits the read of a byte from a serial port or from I2S can stop the whole chip. try_get() and uart "
+            "keep interrupts away from it. Do the same if you read one yourself.",
             "The console is a serial port at 115,200 baud, at most 11,520 bytes per second. There is no USB inside the chip.",
             "After a wrong address the chip stands still without a message, until you reset it.",
         ),
@@ -2507,7 +2619,7 @@ ABOUT = 0.7
 
 # Words that do not tell one part from another.
 _FILLER = frozenset(
-    "about all also am an and any are as at be best build but by can chip classic code component components could device do does driver drivers each esp "
+    "about all also am an and any are as at be best both build but by can chip classic code component components could device do does driver drivers each esp "
     "esp32 every existing find for from function functions get give has have help how if in into is it its library make me more my need no not "
     "of on one only or other our out over own part parts please project same should so some something template templates than that the their "
     "them then there these they this to too tool tools guide guides up use used using want was we what when where which while will with without "
@@ -2659,6 +2771,7 @@ def compose(
         flags = [f"-I{folder}" for folder in folders]
         if any(p.parts[0] == "usb" for p in outside):
             flags += ["-I../usb/include", "-DEBM_BAREMETAL"]
+        flags += [flag for c in used for flag in c.flags]
         result["includes"] = [p.name for p in files if p.suffix == ".h"]
         result["extra_src"] = " ".join(_from_baremetal(p) for p in outside if p.suffix in (".c", ".S") and p not in instead)
         result["extra_inc"] = " ".join(flags)

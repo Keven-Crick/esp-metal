@@ -393,7 +393,7 @@ def test_several_drivers_in_one_program() -> None:
     # a name change nothing about that.
     for query, resolved, unresolved in (
         ("chip:s3 driver:adc driver:pwmm", ["adc"], ["pwmm"]),  # a typo
-        ("chip:s3 driver:adc driver:spi", ["adc"], ["spi"]),  # only a demo
+        ("chip:s3 driver:adc driver:twai", ["adc"], ["twai"]),  # only a demo
         ("chip:c5 driver:adc driver:radio", ["c5-radio"], ["adc"]),  # not on this chip
         ("chip:s3 driver:adc driver:psram", ["opi-psram", "adc"], ["psram"]),  # can mean two parts
         ("chip:s3 driver:pwmm", ["pwm"], ["pwmm"]),
@@ -401,7 +401,7 @@ def test_several_drivers_in_one_program() -> None:
         ("stream audio from an i2s microphone to the pc", ["ebm1-frames"], ["audio-input-effects"]),
         ("chip:s3 pwm driver:pwmm", ["pwm"], ["pwmm"]),
         ("chip:s3 driver:xyz read a knob", ["adc"], ["xyz"]),
-        ("chip:s3 driver:spi read a sensor", [], ["spi"]),
+        ("chip:s3 driver:twai read a car", [], ["twai"]),
         ("chip:s3 driver:adc driver:pwm log to flash", ["adc", "pwm"], ["flash-storage"]),  # a word that is the name of a part
         ("chip:s3 driver:adc on a display", ["screen-strips", "display-co5300", "adc"], ["display"]),
         ("chip:s3 adc and dac", ["adc"], ["dac-audio"]),  # the S3 has none
@@ -441,6 +441,13 @@ def test_several_drivers_in_one_program() -> None:
     assert [c["resource"] for c in compose("s3", "usb-otg-bulk,ebm1-frames")["conflicts"]] == ["USB_SERIAL"]
     answer = _find("chip:s3 driver:display-co5300 driver:sx1262-rx")["compose"]  # nothing is missing, but they cannot go together
     assert answer["complete"] and not answer["ok"] and answer["conflicts"] and "extra_src" not in answer
+
+    # SPI, a second serial port, interrupts and timing go together, and the last one brings its flag for the compiler.
+    for chip, drivers in (("s3", "spi,uart,irq,probe,adc,pwm,i2c"), ("c3", "spi,uart,irq,probe,adc,pwm,i2c"), ("esp32", "uart,irq,probe,adc,pwm,i2c")):
+        answer = compose(chip, drivers)
+        assert answer["ok"] and not answer["warnings"] and answer["extra_inc"] == "-Idrivers -DEBM_PROBE" and "ebm_probe.h" in answer["includes"], answer
+    for chip, drivers, hardware in (("esp32", "irq,dac", ["TG0_T0", "CPU0_IRQ"]), ("s3", "irq,rx-timing", ["TG0_T0"]), ("s3", "spi,display-co5300", ["GPSPI2"])):
+        assert [c["resource"] for c in compose(chip, drivers)["conflicts"]] == hardware, drivers
 
     # Of two alternatives a program needs only one, so they are no conflict, and a name that fits both has to be made clear.
     for query in ("driver:psram", "psram", "timer", "chip:s3 driver:psram driver:adc"):

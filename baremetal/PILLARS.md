@@ -17,7 +17,9 @@ Which files are behind each part, and which [programs](README.md) run them. For 
 | Two cores | `core/split_bank.h`. `drivers/`: `cpu1_rt.c`, `cpu1_entry.S`, `ebm_spsc.h`, `smp_ipc.c`, `smp_ipc_asm.S` | `split_bank`, `accel_suite` |
 | Crypto, random numbers | `drivers/`: `crypto_hw.c`, `rsa_mpi_hw.c` | `sec_bus`, `accel_suite` |
 | Pulses, motors, counting | `drivers/`: `rmt_hw.c`, `mcpwm_hw.c`, `pcnt_hw.c` | `dsp_rmt`, `accel_suite` |
-| Buses | `drivers/`: `i2c_master.c`, `i2c_devices.c`, `spi_uart_loop.c`, `twai_hw.c` | `audio_i2c`, `sec_bus` |
+| I2C, SPI, second serial port | `drivers/`: `i2c_master.c`, `i2c_devices.c`, `ebm_spi.c`, `ebm_uart.c` | `audio_i2c`, [spi_uart_irq_main.c](../bench/firmware/spi_uart_irq_main.c) |
+| Interrupts, timing of your code | `drivers/`: `ebm_irq.c`, `ebm_probe.h`. Only to count ticks: `core/irq.c`, `core/vectors.S` | `spi_uart_irq_main.c`, `instrument` |
+| Self-tests of CAN, SPI, UART | `drivers/`: `twai_hw.c`, `spi_uart_loop.c` | `sec_bus` |
 | RTC memory | `drivers/rtc_persist.c` | `sec_bus` |
 | MCP firmware | `drivers/mcp_rpc_core.c`, `apps/mcp_rpc_main.c` | `mcp_rpc` |
 | SX1262, its 2 MiB PSRAM | `drivers/`: `sx1262_rx.c`, `quad_psram.c` | `sx1262_rx` |

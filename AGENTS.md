@@ -1,6 +1,6 @@
 # esp-metal, for coding agents
 
-C99 and assembly to reuse in the ESP32 firmware you write for your user: no Arduino, ESP-IDF, RTOS, libc, libgcc or ROM calls. It has run on ESP32, S3, C3 and C5, not yet on C6 and P4.
+C99 and assembly to reuse in the ESP32 firmware you write for your user: no Arduino, ESP-IDF, RTOS, libc, libgcc or ROM calls.
 
 Run commands from this folder. `python3 scripts/doctor.py` says what is missing, and `--install-toolchain` gets the compiler.
 
@@ -40,8 +40,9 @@ bash scripts/new_app.sh ../my-app --chip s3 --template starter --drivers adc,pwm
 * **No Wi-Fi, Bluetooth, files or sleep:** take ESP-IDF or Arduino.
 * **Printing:** nothing appears before `send_log()`. After it, each byte that nobody reads costs 0.2 s on S3 and C3. Without a PC, leave it out and print only if `can_print()` returns 1.
 * **USB Serial/JTAG:** at most 63 bytes per packet. A full one of 64 [can delay the next](docs/USB_THROUGHPUT.md#is-63-bytes-ever-slower).
-* **`irq_start()`** needs the same timer as `radio/rx_timing.h` and the classic ESP32's DAC.
-* **ADC:** above 83,333 samples per second, S3 and C3 can repeat or skip some without an error. [ebm_adc.h](baremetal/drivers/ebm_adc.h) stays below and gives millivolts. Demos and MCP tools give raw codes.
+* **Timer TG0/T0** serves `ebm_irq.h`, `irq_start()`, `radio/rx_timing.h` and the classic ESP32's DAC: use only one.
+* **ADC:** above 83,333 samples per second, S3 and C3 can repeat or skip some without an error. [ebm_adc.h](baremetal/drivers/ebm_adc.h) stays below.
+* **S3, from RAM:** GPIO38 to 40 start as outputs. To read one, see `gpio_hal.h`.
 * **S3 with 8 MiB of PSRAM:** `ebm_opi_safe_handoff()` before you stop, or other firmware can fail until the power has been off.
 * **Classic ESP32:** two busy cores wait for each other if their code shares a memory bank: use [EBM_SRAM0](baremetal/core/split_bank.h). GPIO26, GPIO33 and others ignore the pull-up of `gpio_hal.h`: use a resistor.
 * **A C5 that no longer starts from flash** has a [stuck bus](bench/README.md#when-an-esp32-c5-stops-starting-from-flash): `esptool --chip esp32c5 --port "$PORT" --no-stub --after watchdog-reset read-mac`

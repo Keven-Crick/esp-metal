@@ -1,5 +1,8 @@
 /* SPDX-License-Identifier: MIT OR Apache-2.0 */
-/* Register-level GPIO & IO_MUX helpers for ESP32-S3, ESP32-C3, and classic ESP32 (LX6). */
+/* Register-level GPIO & IO_MUX helpers for ESP32-S3, ESP32-C3, and classic ESP32 (LX6).
+ *
+ * The S3 starts a program in RAM with GPIO38 to 40 as outputs, for an external USB chip. To read one of them, also call
+ * ebm_gpio_route_out(pin, EBM_GPIO_SIMPLE, 1). ebm_gpio_simple_out() does that by itself. */
 #ifndef EBM_GPIO_HAL_H
 #define EBM_GPIO_HAL_H
 
