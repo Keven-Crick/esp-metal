@@ -3,7 +3,7 @@
 
 Keven Crick. This file has everything about this radio in one place: what it receives, how to use it, how it was measured, and [where its driver comes from](#where-the-driver-comes-from). Espressif does not document this radio. The driver was worked out by analysing Espressif's library `libphy.a`, which is under Apache-2.0, and so are all files here that drive it.
 
-All results are from one Seeed XIAO ESP32-C5 with the antenna that came with it, on 31 December 2026 and 1 January 2027. The tiers are those of [RF_EVIDENCE.md](RF_EVIDENCE.md): 1 the PLL locks, 2 the receiver responds, 3 an outside signal is confirmed, 4 it is decoded, 5 the sensitivity is measured.
+All results are from one Seeed XIAO ESP32-C5 with the antenna that came with it, on 31 December 2026 and 1 January 2027. Most of them were measured before a [fix for the 2.4 GHz path](#where-the-pll-locks-tier-1). The tiers are those of [RF_EVIDENCE.md](RF_EVIDENCE.md): 1 the PLL locks, 2 the receiver responds, 3 an outside signal is confirmed, 4 it is decoded, 5 the sensitivity is measured.
 
 | Range | Highest tier | What came in |
 |---|---|---|
@@ -39,7 +39,7 @@ Then connect the program to `127.0.0.1:1234`. To get the board's own firmware ba
 * **Below 2096 MHz, from 2826 to 4730 MHz and above 6364 MHz it refuses to tune.** If a program asks for such a frequency, it gets silence until it picks another one. Many ask for 100 MHz when they start.
 * **Beside the band, some signals still fold in:** those within 0.4 of the sample rate of a multiple of the rate at which the chip looks (1 MHz for 250,000 samples per second). They are 19 dB down at the edges and 38 dB in the middle tenth.
 * **Don't tune right onto a signal, but 30 kHz or more beside it.** Around the middle of the band lies the receiver's own noise. At 2784 MHz it's 20 dB over the quiet parts of the band at 0.3 kHz from the middle, 12 dB at 1.5 kHz and about 8 dB at 10 kHz. At 5280 MHz it's 1 to 4 dB more. The board removes only the constant part, and with it anything that stands still at 0 Hz.
-* **In most of our recordings, the 2.4 GHz path has humps about every 20 kHz on both sides of the middle,** up to 17 dB high at 20 kHz and 10 to 13 dB at 80 kHz, with quiet gaps between them. They are no radio signal: about every 49 us one sample is too loud, always in the same direction of the I/Q plane. These samples come in packets, about 240 of them per second, and that pace drifts. The humps are intermittent and depend on prior tuning. CPU-load and PSRAM chip-select changes made no measurable difference. The source and coupling path have not been isolated. On the 5 GHz path there are none.
+* **In most of our recordings, the 2.4 GHz path has humps about every 20 kHz on both sides of the middle,** up to 17 dB high at 20 kHz and 10 to 13 dB at 80 kHz, with quiet gaps between them. They are no radio signal: about every 49 us one sample is too loud, always in the same direction of the I/Q plane. These samples come in packets, about 240 of them per second, and that pace drifts. The humps are intermittent. How strong they were also depended on the frequency tuned before, until the [fix](#where-the-pll-locks-tier-1). CPU-load and PSRAM chip-select changes made no measurable difference. The source and coupling path have not been isolated. On the 5 GHz path there are none.
 * **It stops by itself** above 65 C, and 10 seconds after the PC has stopped reading.
 
 ### Is a line real?
@@ -54,21 +54,21 @@ Two limits: `real` means that a line comes from outside the chip, not that someb
 
 ### On the board
 
-Measured with the image of SHA-256 `7b1e05cd...`, from RAM, for 8 seconds each. In these and all other streams of that session, 20 in all, no frame was lost and no look at the converter came late:
+Measured with the image of SHA-256 `1a20c3af...`, from RAM, for 8 seconds each. In these and all other streams of that session, 20 in all, no frame was lost and no look at the converter came late:
 
 | | Frames arrived | CPU cycles left at the tightest moment |
 |---|---|---|
-| 250,000 at 2437, 2784 and 5280 MHz, 8 bits | All, 507 KB per second | 9, 11 and 23 |
-| 200,000 at 2784 MHz, 8 bits | All | 77 |
-| 480,000 at 2784 MHz, 4 bits | All | 11 |
-| 400,000 at 2784 MHz, 4 bits | All | 58 |
-| 1,920,000 at 2120 MHz, 1 bit | All | 8 |
+| 250,000 at 2437, 2784 and 5280 MHz, 8 bits | All, 507 KB per second | 10, 24 and 21 |
+| 200,000 at 2784 MHz, 8 bits | All | 84 |
+| 480,000 at 2784 MHz, 4 bits | All | 13 |
+| 400,000 at 2784 MHz, 4 bits | All | 55 |
+| 1,920,000 at 2120 MHz, 1 bit | All | 11 |
 
-The lowest value in any other run of this image was 5 cycles, in the first 40 ms after a start at 2437 MHz. Nothing came late there either. An earlier image with the same loops, `ef8785f9...`, had up to 6 cycles more or less. The first point below was measured with that one.
+The lowest value of all 20 streams was 8 cycles, in the first 16 ms after a start at 2437 MHz. Two earlier images with the same loops, `ef8785f9...` and `7b1e05cd...`, had up to 13 cycles less and up to 5 more in three such sessions. In other runs the second one went down to 5 cycles, and nothing came late there either. The first point below was measured with the first one.
 
 * **An unmodified `rtl_433` recorded LTE and 5G with it.** It made nine recordings with 1 bit through `sdr_bridge.py`, the longest 59 seconds long, and none had a gap. LTE cells were in them at 2120, 2147.5, 2172.5 and 2355 MHz, and 5G cells at 2157.65, 2510.55 and 2600.55 MHz. On each of these frequencies at least one broadcast channel came out with a right checksum. Over the 59 seconds, the frequency of the cell and its timing gave the same error of the crystal, 7.118 ppm. One missing sample in the middle makes them differ by 0.013 ppm.
 * **Tuning through `rtl_tcp`:** six frequencies at 2.2, 2.8 and 5.3 GHz. Each time a line of the crystal was where it belongs, to within 120 Hz.
-* **The restarts of the hardware sums leave no visible lines:** 59 dB or more below a strong line at 2784 MHz, where the noise is. The mirror image is that of the chip itself, 19 to 32 dB down.
+* **The restarts of the hardware sums leave no visible lines:** 59 dB or more below a strong line at 2784 MHz, where the noise is. The mirror image is that of the chip itself, 26 dB down there and 19 dB at 5280 MHz.
 
 `bench/c5_live.py` repeats all this except for LTE, in about two minutes. With `--simulated` it runs without a board.
 
@@ -162,27 +162,28 @@ What this result covers:
 | `APP=c5_iq_probe` | Raw I and Q with 16 or 4 bits, one hardware window for each sample. `live_sdr` replaces it for listening |
 | `bench/firmware/beacon_c5_main.c` | Power every 64 us, for the two tests of the rhythm of outside signals below |
 
-**Most results below come from earlier builds,** which tune in the same way. The images `8173d299...` of `rf_rx` and `692accd3...` of `c5_iq_probe` have run once each since. What they measured is included.
+**Most results below come from earlier builds.** They tune in the same way, except that they [reset a clock block too early](#where-the-pll-locks-tier-1) at 2.4 GHz. The images `cf380d5b...` of `rf_rx` and `fd7e3ef2...` of `c5_iq_probe` have the fix, and each has run once. Where the PLL locked, the late samples and the mirror images are included.
 
 ### Where the PLL locks (tier 1)
 
-From three runs with 358 tuning points each, confirmed by four more:
+From nine runs with 358 tuning points each:
 
 | | 2.4 GHz path (PLL / 3) | 5 GHz path (PLL x 3/4) |
 |---|---|---|
 | Outermost lock in all runs | 2096 and 2826 MHz | 4730 and 6364 MHz |
-| Outermost lock in some runs | 2094 and 2828 MHz | 6366 to 6370 MHz |
-| No lock at any point tried | 2830 to 3200 MHz | 3600 to 4725 MHz |
+| Outermost lock in some runs | 2094, 2828 and 2830 MHz | 6366 to 6370 MHz |
+| No lock at any point tried | 1600 to 2092 and 2832 to 3200 MHz | 3600 to 4725 and 6372 to 6800 MHz |
 | Largest gap between points | 25 MHz | 50 MHz |
 | Tuning steps | 122.1 Hz | 274.7 Hz |
 
-Two points inside never count as locked in this scan, 2300 and 5400 MHz. The right capacitor code there is 127, and the driver takes 125 to 130 for a calibration that has not moved from its start. The scan keeps to one setting of the oscillator. The receivers try the other one too, and that locks.
+At 2300 and 5400 MHz, one of the two settings of the oscillator never counts as locked. The right capacitor code there is 127, and the driver takes 125 to 130 for a calibration that has not moved from its start. The other setting locks, and the receivers try both.
 
 A real lock ends on the same capacitor code from two different starting points. A false one follows the starting point. That was checked at the band edges and at four points inside each band.
 
 * **The lowest bit of the tuning word does nothing.** Ten even words put a crystal line within 1 Hz of its place. Ten odd ones put it where the next lower even word does.
 * Keep bits 7:6 of PLL register 6 at 3. At 0 or 1 the calibration returns believable but false codes.
-* Check the return value of `c5_rfpll_tune_rx()`. With `tm7_override` at -1 the driver tries both settings of the oscillator, up to ten times in all.
+* **Reset the clock block of the 2.4 GHz path (0x68) after the calibration, not before.** When it leaves reset, it adjusts itself to the PLL (registers 2 and 3) and then keeps that. Our driver did it too early until 1 January 2027, so the block stayed adjusted to the frequency before, and reception depended on that. To compare both orders, the receiver was tuned to six frequencies from 2120 to 2784 MHz, to each in three to five ways, and recorded 4 seconds each time. With the old order, the loud samples behind the [humps](#the-live-receiver) differed by 4.4 to 9.5 dB at the same frequency, and now by 0.1 to 1.1 dB. The mirror image of a line, at four of these frequencies, was 23 to 50 dB down, and now it's 25 to 28 dB. Espressif's library also resets this block last.
+* Check the return value of `c5_rfpll_tune_rx()`. In three of the nine runs, one to five more points inside did not lock. The scan tries each point only twice, with one setting of the oscillator. With `tm7_override` at -1 the driver tries both, up to ten times in all.
 
 ### Power on each channel (tier 2)
 
@@ -256,14 +257,16 @@ It takes one hardware window for each sample and starts the next one afterwards,
 
 | Samples per second | Bits | Frames lost | Samples that started late |
 |---:|---:|---:|---|
-| 50,000 to 125,000 | 16 | 0 | 0, and in one run 4 of 128,000 at 100,000 per second, by 0.05 us at most |
-| 142,857 | 16 | 0 | 35, 0 and 58 of 128,000 in three runs |
+| 50,000, 62,500 and 125,000 | 16 | 0 | 0 |
+| 100,000 | 16 | 0 | 0, 0, 4, 140 and 1 of 128,000 in five runs, by 0.05 us at most |
+| 142,857 | 16 | 0 | 35, 0, 58, 57 and 48 of 128,000 in the same runs, by 0.5 us at most |
+| 166,667 | 16 | 0, 0, 2, 2 and 3 of 500 | 11 to 12 %. This is too fast for 16 bits |
 | 166,667 to 320,000 | 4 | 0 in six runs, 73 of 4,688 in one where the PC had paused for 438 ms | 0 |
 | 400,000 | 4 | 0 | up to 0.016 % |
 
 Ten minutes at 125,000 per second gave 75,000,064 samples with none lost. That does not rest on the counters of the chip: a line of the crystal that also clocks the samples has to turn by the same angle from each sample to the next. One missing sample would be 57 degrees at once, and the largest jump was 4.3. `bench/c5_iq_long.py` does this check, `bench/c5_iq_harness.py` runs the program and `bench/c5_scout.py` makes the recordings of crystal lines.
 
-In twelve recordings each, the mirror image of a strong line was 17.5 to 30.6 dB down at 2208 MHz and 20.2 to 23.0 dB at 5280 MHz.
+In 16 recordings each, the mirror image of a strong line was 17.5 to 30.6 dB down at 2208 MHz and 19.3 to 23.0 dB at 5280 MHz. The two at 2208 MHz since the [fix](#where-the-pll-locks-tier-1) gave 30.0 and 30.5 dB.
 
 ### Ways that do not work
 

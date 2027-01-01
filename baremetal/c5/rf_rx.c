@@ -561,7 +561,7 @@ int c5_rfpll_tune_rx_khz(u32 freq_mhz, i32 offset_khz, u8 band_5g, i8 tm7_overri
     c5_i2c_ana_write(C5_I2C_BLK_RFPLL_SDM, 27u, seed);
     c5_i2c_ana_write_mask(C5_I2C_BLK_RFPLL_SDM, 23u, 7u, 4u, 15u);
 
-    /* 3. Enable band-specific SDM path in reg 19 (bit0=2G, bit1=5G) + reset CKGEN. */
+    /* 3. Enable band-specific SDM path in reg 19 (bit0=2G, bit1=5G). That also switches the clock block of the band on, with its registers as after power-up. */
     c5_i2c_ana_write_mask(C5_I2C_BLK_RFPLL_SDM, 19u, 1u, 1u, 0u);
     c5_i2c_ana_write_mask(C5_I2C_BLK_RFPLL_SDM, 19u, 0u, 0u, 0u);
     delay_us(5u);
@@ -574,13 +574,6 @@ int c5_rfpll_tune_rx_khz(u32 freq_mhz, i32 offset_khz, u8 band_5g, i8 tm7_overri
         c5_i2c_ana_write(C5_I2C_BLK_CKGEN6G, 4u, 13u);
     } else {
         c5_i2c_ana_write_mask(C5_I2C_BLK_RFPLL_SDM, 19u, 0u, 0u, 1u);
-        /* 2G CKGEN (block 0x68) enable & reset pulse. */
-        c5_i2c_ana_write_mask(C5_I2C_BLK_CKGEN2G, 6u, 6u, 6u, 0u);
-        c5_i2c_ana_write_mask(C5_I2C_BLK_CKGEN2G, 0u, 5u, 5u, 0u);
-        c5_i2c_ana_write_mask(C5_I2C_BLK_CKGEN2G, 0u, 5u, 5u, 1u);
-        c5_i2c_ana_write_mask(C5_I2C_BLK_CKGEN2G, 7u, 3u, 2u, 2u);
-        c5_i2c_ana_write_mask(C5_I2C_BLK_CKGEN2G, 0u, 6u, 6u, 1u);
-        c5_i2c_ana_write_mask(C5_I2C_BLK_CKGEN2G, 0u, 6u, 6u, 0u);
     }
     delay_us(20u);
 
@@ -609,7 +602,18 @@ int c5_rfpll_tune_rx_khz(u32 freq_mhz, i32 offset_khz, u8 band_5g, i8 tm7_overri
         if (c5_rfpll_is_locked(reg10, reg11)) break;
         if (tm7_override < 0) tm7 ^= 1u;
     }
-    delay_us(250u); /* Allow PLL loop & RX front-end to settle. */
+
+    /* 5. Reset the clock block for 2.4 GHz (0x68). When it leaves reset, it adjusts itself to the PLL and then keeps that, so it has to be now. Before the
+     *    calibration the PLL is still at the last frequency, and then reception depended on what that was. */
+    if (!out->band_5g) {
+        c5_i2c_ana_write_mask(C5_I2C_BLK_CKGEN2G, 6u, 6u, 6u, 0u);
+        c5_i2c_ana_write_mask(C5_I2C_BLK_CKGEN2G, 0u, 5u, 5u, 0u);
+        c5_i2c_ana_write_mask(C5_I2C_BLK_CKGEN2G, 0u, 5u, 5u, 1u);
+        c5_i2c_ana_write_mask(C5_I2C_BLK_CKGEN2G, 7u, 3u, 2u, 2u);
+        c5_i2c_ana_write_mask(C5_I2C_BLK_CKGEN2G, 0u, 6u, 6u, 1u);
+        c5_i2c_ana_write_mask(C5_I2C_BLK_CKGEN2G, 0u, 6u, 6u, 0u);
+    }
+    delay_us(250u); /* Allow PLL loop, clock block & RX front-end to settle. */
 
     /* Read complete RFPLL diagnostic status registers. */
     out->tm7       = tm7;
