@@ -3105,7 +3105,7 @@ def _search_parts(raw_query: str, prefixes: dict[str, list[str]], category: str,
         found["level_scale"] = LEVEL_SCALE
     strange = ", ".join(chip for chip in chips if chip not in CHIP_PROFILES)
     if strange:
-        hints.append(f"No program or driver here is for {strange}. There are some for {', '.join(CHIP_PROFILES)}, and c6 and p4 have never run on a board.")
+        hints.append(f"No program or driver here is for {strange}. There are some for {', '.join(CHIP_PROFILES)}.")
     elif not cards:
         hints.append("find('driver:<id>') opens one of these parts, and find('chip:s3 driver:<id> driver:<id>') puts several together.")
     elif len(about_chip) > 1:
