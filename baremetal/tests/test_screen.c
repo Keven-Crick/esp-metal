@@ -142,6 +142,7 @@ static void test_report(u32 packets)
     save_log();
     for (u32 i = 0u; i < sizeof start_up; ++i) put((u8)(start_up[i] = (char)(i % 50u == 49u ? '\n' : 'a' + i % 23u)));
     assert(ebm_screen_init(&s, &panel, 0, pixels, 8));
+    s.errors = ~0u; /* the longest number still has to fit into the one packet */
     now += second;
     ebm_screen_report(&s); /* before the first picture there is nothing to say */
     for (u32 i = 1u; i <= 25u * 50u; ++i) {
@@ -163,8 +164,8 @@ static void test_report(u32 packets)
     assert(heard_bytes > sizeof start_up && heard[0] == '\n' && memcmp(heard + 1, start_up, sizeof start_up) == 0);
     u32 lines = 0u;
     for (char *l = strtok(heard + 1 + sizeof start_up, "\n"); l; l = strtok(NULL, "\n"), ++lines) {
-        assert(strncmp(l, "50 pictures/s, 2000 ", 20) == 0 || strncmp(l, "49 pictures/s, 2000 ", 20) == 0);
-        assert(strlen(l) < 60u && strncmp(l + 20, "us each, 0 errors, checksum=", 28) == 0);
+        assert(strncmp(l, "50 fps, ", 8) == 0 || strncmp(l, "49 fps, ", 8) == 0);
+        assert(strlen(l) < 60u && strncmp(l + 8, "2000 us, 4294967295 err, sum=", 29) == 0);
     }
     assert(lines >= 14u && lines <= 25u);
 }

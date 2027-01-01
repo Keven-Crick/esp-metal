@@ -62,13 +62,13 @@ void ebm_screen_report(ebm_screen_t *s)
     const u32 second = CPU_MHZ * 1000000u;
     const int ready = can_print(); /* asked after every picture, because the first calls send the start-up text */
     if (s->pictures == 0u || cycles() - s->second < second) return;
-    if (ready) {
+    if (ready) { /* 60 bytes with the largest numbers. That is one USB packet, so it goes out without waiting */
         number(s->pictures);
-        text(" pictures/s, ");
+        text(" fps, ");
         number(s->draw_cycles / s->pictures / CPU_MHZ);
-        text(" us each, "); /* the whole line fits into one USB packet, so it goes out without waiting */
+        text(" us, ");
         number(s->errors);
-        line(" errors, checksum", s->checksum);
+        line(" err, sum", s->checksum);
     }
     s->second += second;
     s->pictures = s->draw_cycles = 0u;

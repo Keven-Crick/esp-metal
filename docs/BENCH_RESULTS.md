@@ -391,15 +391,15 @@ The images that `scripts/new_app.sh` and `make` give for `game_2d`, `gfx_display
 
 | Image | SHA-256 | Seconds | Result |
 |---|---|---:|---|
-| `game_2d`, S3 | `551eb695e21f71fce92972936881982c56986f91f6fc61e0b2306aa0a6c8bf27` | 30 | 761 to 762 pictures per second, 1.31 to 1.33 ms each. 0 errors, checksum `ad094e00` |
-| `gfx_display`, S3 | `c12eed0003d29c1a7caa0bcc2df442cf8c7aa2f3f363f7949894f9296b11f41a` | 30 | 516 to 536 pictures per second, 1.84 to 1.93 ms each. 0 errors, checksum `53b8d775` |
+| `game_2d`, S3 | `2f8f9089445697afc0765d5e3bea4df6b32ab0ce1686a5fc88b7137a4e596e4f` | 30 | 761 to 762 pictures per second, 1.31 ms each. 0 errors, checksum `ad094e00` |
+| `gfx_display`, S3 | `5f54d4dc916be6223d9015ad91d353b99baa6fe5f19173acd0e3a82916dc1fb1` | 30 | 516 to 536 pictures per second, 1.86 to 1.93 ms each. 0 errors, checksum `53b8d775` |
 | `synth_audio`, S3 | `14c4f5b9ce4afb7ddec7d3782dfef569c9524eabfc8d771c207c77c05f493512` | 60 | 1% of the CPU |
 | `synth_audio`, C3 | `080c837c8fcc85fb57c3fba0b82d9c6caee45db961a25e7d6840e7b4478879ee` | 60 | 2% of the CPU |
 | `synth_audio`, ESP32 | `8a1235fcae8501646a19911c7af956755b4d28d84a1bfcfe9cd87fdf8f4fa93c` | 90 | 3% of the CPU |
 
 * **Pictures:** they have 368 x 448 pixels and were only drawn. The checksum is that of the first picture, and plain C on a PC gives the same. The speeds leave out the first second, in which it is computed.
 * **Sound:** versions that also print the driver's counters ran on all three chips. No block came late on S3 and C3. On the classic ESP32, one sample was missing at the very start, and none of the 959,489 after it.
-* **Without a PC:** on S3 and C3 the programs were loaded with `esptool`, and the port stayed closed for 15 s. They went on, and the start-up text arrived complete once it was opened. They also went on when something opened the port for only 20 ms, but that can take the text away. In all these cases, the longest time between two blocks of sound was 7.987 ms, which is the length of one.
+* **Without a PC:** on S3 and C3 the programs were loaded with `esptool`, and the port stayed closed for 15 s. They went on, and the start-up text arrived complete once it was opened. They also went on when something opened the port for only 20 ms, but that can take the text away. In all these cases, the longest time between two blocks of sound was 7.987 ms, which is the length of one. A version of `gfx_display` with the largest possible number of errors also went on when the PC left after 3 s: at most 2.05 ms passed from one picture to the next.
 * **Rates:** S3 and C3 play 16,026 samples per second and not 16,000, as computed, so the notes are 3 cents too high. The classic ESP32 plays 15,984, so they are 2 cents too low. Its timer counts one step too many for each sample.
 
 ## Starting after a real power-up

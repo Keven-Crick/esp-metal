@@ -35,7 +35,8 @@ int ebm_screen_init(ebm_screen_t *s, const ebm_panel_t *panel, int connected, u1
 ebm_fb_t *ebm_screen_next(ebm_screen_t *s);
 
 /* Call it after every picture. Once per second it tells the PC, if one listens, how many pictures there were, how long the program took
- * to draw one, the errors and the checksum. A program that always begins in the same way has the same checksum on every board. */
+ * to draw one, the errors and the checksum: "761 fps, 1307 us, 0 err, sum=ad094e00". It never waits for the PC. A program that always
+ * begins in the same way has the same checksum on every board. */
 void ebm_screen_report(ebm_screen_t *s);
 
 #endif
