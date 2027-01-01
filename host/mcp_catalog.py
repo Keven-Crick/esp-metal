@@ -924,6 +924,8 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
         performance=(
             "S3 at 240 MHz against plain C at -O2 (not against esp-dsp): dot product 29.4x (0.375 cycles per sample), window 23.8x (0.673), "
             "64-tap FIR 12.6x (0.917 cycles per tap), squared magnitude 3.6x (2.21)",
+            "Beside Espressif's esp-dsp, 64-tap FIR on one core: 61.7 cycles per sample here, 84.4 with one call of esp-dsp, and 60.7 with esp-dsp tuned well. "
+            "examples/bench_fir64_usb compares them on a board",
         ),
         notes=(
             "An asymmetric filter needs its coefficients in reverse order. y may be the same buffer as x.",
@@ -1012,6 +1014,7 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
             "int ebm_otg_open(u32 seconds)", "void ebm_otg_begin(void)", "int ebm_otg_poll(void)", "void ebm_otg_close(void)",
             "int ebm_usb_write(const u8 *p, u32 n, int end)",
         ),
+        more_signatures=("u32 ebm_otg_room(void)", "u32 ebm_otg_command(void)", "u32 ebm_otg_ms(void)"),
         quirk="RAM images only. It takes the place of usb_packets.c: ebm_usb_write() and capture-stream then send over it. ebm_otg_open(1 to 60 s), ebm_otg_begin(), and "
         "ebm_otg_poll() at least every 0.5 ms. The serial port is gone until ebm_otg_close(), which restarts the chip. PC: host/otg_capture.py on Linux.",
         resource_claims={"USB_OTG": "dwc2_otg_s3", "USB_SERIAL": "dwc2_otg_s3"},

@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# In addition for USB OTG: TinyUSB with its buffers as its own help text recommends for speed, and as much room for frames as the other programs have.
+CONFIG_BENCH_OTG=y
+CONFIG_TINYUSB_VENDOR_COUNT=1
+CONFIG_TINYUSB_VENDOR_TX_BUFSIZE=32768
+CONFIG_TINYUSB_VENDOR_EPSIZE=8192
+CONFIG_TINYUSB_VENDOR_RX_BUFSIZE=64
+CONFIG_TINYUSB_DEBUG_LEVEL=0
+# its restart would keep the USB switch: see way_back.h
+CONFIG_ESP_BROWNOUT_DET=n
+# a network stack that TinyUSB brings along for other uses
+CONFIG_LWIP_ENABLE=n

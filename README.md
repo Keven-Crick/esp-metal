@@ -38,6 +38,8 @@ You and your agent can start from the answer:
 
 There is no Wi-Fi or Bluetooth stack here. If your project needs one, take one of the other three.
 
+**How fast is it beside ESP-IDF?** In our test with a filter and USB for 60 s, about even, if ESP-IDF is tuned well. esp-metal needed less memory and built faster. [Results and limits](docs/BENCH_RESULTS.md#a-filter-and-usb-for-60-s-beside-esp-idf-l3), [both programs to run yourself](examples/bench_fir64_usb/)
+
 **Together with an agent:** it writes your program, and esp-metal gives it parts, the traps of each chip, and tools for a real board. [Hardwire](https://github.com/Keven-Crick/hardwire), a project of its own, plans the parts and the wiring if you like. Each works without the other.
 
 ## What agents and developers can build

@@ -419,7 +419,7 @@ static void watchdog(u32 seconds)
 
 int ebm_otg_open(u32 seconds)
 {
-    if (seconds - 1u > 59u) return 0;
+    if (seconds - 1u > EBM_OTG_LONGEST - 1u) return 0;
 
     /* The ROM loader has set this controller up for an external transceiver. Begin with a reset. */
     WR(RTC_USB_CONF, RD(RTC_USB_CONF) & ~KEEP_ON_RESET);
@@ -543,4 +543,9 @@ int ebm_usb_drain(void)
 {
     while (usable()) if (!running && head == tail && !(complete && open_end)) return 1;
     return 0;
+}
+
+u32 ebm_otg_room(void)
+{
+    return RING - (head - tail);
 }

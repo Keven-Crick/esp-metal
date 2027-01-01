@@ -406,7 +406,11 @@ SRCS_rf_sense := dsp/fft_q15.c dsp/pie_kernels_c99.c tests/test_rf_sense.c -lm
 INC_rf_sense := -Idrivers -Idsp
 SRCS_rx_timing := radio/rx_timing.c tests/test_rx_timing.c
 INC_rx_timing := -Idrivers -Iradio
-HOST_SUITES := pillars screen adc_pwm_s3 adc_pwm_c3 adc_pwm_esp32 spi_uart_irq_s3 spi_uart_irq_c3 spi_uart_irq_esp32 dsp sec zero_discard mcp accel capture otg sx1262 c5 split pie_kernels live sdr rf_sense rx_timing live_sdr c5_radio
+# The benchmark beside ESP-IDF. check-stream gives its output to the program that checks the boards.
+SRCS_fir64 := dsp/pie_kernels_c99.c tests/test_bench_fir64.c
+INC_fir64 := -Idrivers -Idsp -I../examples/bench_fir64_usb
+ARGS_fir64 = $(OUT)/host_fir64.bin
+HOST_SUITES := pillars screen adc_pwm_s3 adc_pwm_c3 adc_pwm_esp32 spi_uart_irq_s3 spi_uart_irq_c3 spi_uart_irq_esp32 dsp sec zero_discard mcp accel capture otg sx1262 c5 split pie_kernels live sdr rf_sense rx_timing live_sdr c5_radio fir64
 HOST_FLAGS := -std=c99 -Wall -Wextra -Werror -DEBM_HOST -O2 -g -fsanitize=address,undefined -fno-sanitize-recover=all
 .PHONY: all check check-all check-e2e check-stream check-rom check-live-races check-bridge clean
 all:
@@ -432,13 +436,15 @@ check-all: $(HOST_SUITES:%=check-%) check-e2e check-stream check-rom check-bridg
 check-e2e: check-pillars
 	python3 -B tests/test_pillars_e2e.py $(OUT)/host_pillars_asan
 
-check-stream: check-capture check-otg check-live
+check-stream: check-capture check-otg check-live check-fir64
 	python3 -B ../host/bench.py verify $(OUT)/host_capture.ebm1
 	$(OUT)/host_otg_asan $(OUT)/host_otg_raw.ebm1 $(OUT)/host_otg_rice.ebm1
 	python3 -B ../host/bench.py verify $(OUT)/host_otg_raw.ebm1
 	python3 -B ../host/bench.py verify $(OUT)/host_otg_rice.ebm1
 	python3 -B ../host/bench.py verify $(OUT)/host_live.ebm1
 	python3 -B ../host/bench.py verify $(OUT)/host_live_lost.ebm1 2>&1 | grep 'sequence expected 114 got 400'
+	python3 -B ../examples/bench_fir64_usb/verify.py --self-test
+	python3 -B ../examples/bench_fir64_usb/verify.py --check $(OUT)/host_fir64.bin
 
 check-rom:
 	python3 -B tests/test_rom_calls.py
@@ -462,5 +468,5 @@ check-live-races:
 
 clean:
 	test -n "$(OUT)"
-	rm -f -- "$(OUT)"/ebm_*.* "$(OUT)"/host_*_asan "$(OUT)"/host_*.ebm1 "$(OUT)"/host_live_tsan
+	rm -f -- "$(OUT)"/ebm_*.* "$(OUT)"/host_*_asan "$(OUT)"/host_*.ebm1 "$(OUT)"/host_fir64.bin "$(OUT)"/host_live_tsan
 	rm -f -- build/first/ebm_*.* build/second/ebm_*.*

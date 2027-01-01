@@ -803,6 +803,7 @@ static int records(void)
     assert(ebm_otg_open(2u) && !ebm_usb_write(p, 300u, 1)); /* not configured yet: refused and forgotten */
     while (!ebm_otg_command()) assert(ebm_otg_poll());
     ebm_otg_begin();
+    assert(!ebm_otg_open(61u) && ebm_otg_room() == 8192u);
     for (u32 n = 1u; n <= 300u; ++n) {
         for (u32 i = 0u; i < n; ++i) p[i] = (u8)(sent++ * 167u >> 4);
         assert(n < 3u || ebm_usb_write(p, n / 3u, 0));
@@ -811,7 +812,8 @@ static int records(void)
     for (u32 e = 0u; e < 2u; ++e) {
         u32 n = extra[e];
         for (u32 i = 0u; i < n; ++i) p[i] = (u8)(sent++ * 167u >> 4);
-        assert(ebm_usb_write(p, n, 1) && ebm_usb_drain());
+        assert(ebm_usb_write(p, n, 1) && ebm_otg_room() >= 8192u - n && ebm_otg_room() < 8192u);
+        assert(ebm_usb_drain() && ebm_otg_room() == 8192u);
     }
     ebm_otg_close();
 }

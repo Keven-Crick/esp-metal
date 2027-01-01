@@ -78,14 +78,15 @@ usb_serial_jtag_driver_install(&config);
 usb_serial_jtag_write_bytes(piece, 61, portMAX_DELAY);
 ```
 
-With ESP-IDF v6.2.0 on a XIAO ESP32-S3, four recordings of 60 s for each way, two of them with a filter on the other core, and every byte checked:
+On a XIAO ESP32-S3, with a development version of ESP-IDF v6.2 (commit `25fe69f9`). Four recordings of 60 s for each way, two of them with a filter on the other core, and every byte checked:
 
 | Way to send | KB per second | Time left on the core that sends |
 |---|---:|---:|
 | Its driver, transmit buffer of 33 KB | 256 | 94% |
-| Its driver, transmit buffer of 61 bytes | 914 | 52% |
+| Its driver, transmit buffer of 61 bytes | 915 | 52% |
 | An interrupt of your own, 63 bytes per packet | 944 | 91% |
 
+* **The code is in this repository:** `send_pieces()` in [usb_serial.h](../examples/bench_fir64_usb/esp_idf/main/usb_serial.h), with [the steps to run it yourself](../examples/bench_fir64_usb/).
 * **Every write has to be as long as the buffer.** After a shorter one, all later pieces lie around its end and take two packets each. In our first try, that halved the speed.
 * **It costs CPU time,** because the task wakes up for every packet.
 * **Why not 63:** the driver loads its bytes more slowly than `ebm_usb_write()`, so the packets were often late. Of 11 sizes from 40 to 63, 61 was the fastest.

@@ -55,8 +55,14 @@ typedef struct {
 } ebm_otg_diag_t;
 extern ebm_otg_diag_t ebm_otg_diag;
 
-/* Take the transceiver and attach for 1 to 60 seconds. No program on the host may have the serial port open by then.
- * Returns 0 if the controller does not start. Serial/JTAG has not been touched in that case. */
+/* The longest link, in seconds. A build can allow more with -DEBM_OTG_LONGEST=75u. If a program hangs, the serial port
+ * is gone for that long. */
+#ifndef EBM_OTG_LONGEST
+#define EBM_OTG_LONGEST 60u
+#endif
+
+/* Take the transceiver and attach for 1 to EBM_OTG_LONGEST seconds. No program on the host may have the serial port open
+ * by then. Returns 0 if the controller does not start. Serial/JTAG has not been touched in that case. */
 int ebm_otg_open(u32 seconds);
 
 /* Answer the host and keep the controller supplied. Call it at least every 0.5 ms while sending. Returns 0 when it is
@@ -68,6 +74,9 @@ u32 ebm_otg_command(void);
 
 /* Milliseconds since ebm_otg_open. */
 u32 ebm_otg_ms(void);
+
+/* How many bytes ebm_usb_write() takes right now without waiting: 8,192 if nothing is queued. */
+u32 ebm_otg_room(void);
 
 /* Before each capture: clear the statistics and accept data. When the host resets or configures the device or clears
  * the endpoint, everything queued is dropped and sending fails until this is called again. */
