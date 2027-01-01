@@ -31,7 +31,7 @@ To avoid `tools/list` token bloat and preserve warm LLM prompt-prefix caching, t
 | Tool | Purpose |
 |---|---|
 | `board_status(port?)` | Read-only serial inventory (`/dev/serial/by-id`, `/dev/serial/by-path`, sysfs VID/PID/serial, `/proc/locks` lock state). Never opens or resets any port. |
-| `find(query, category?, detail?)` | Instant BM25 + typed-prefix search (`verb:`, `chip:`, `app:`, `driver:`, `guide:`) returning tool descriptions, flat schemas, and workflow guides in 1 round-trip. |
+| `find(query, category?, detail?)` | Instant BM25 + typed-prefix search (`verb:`, `chip:`, `app:`, `driver:`, `guide:`) returning tool descriptions, flat schemas, workflow guides, and [reusable C parts with their quirks](#before-you-write-code-reusable-c-parts-chip-quirks-and-gaps) in 1 round-trip. |
 | `run(name, arguments)` | Executes any gated tool by exact name with strict server-side validation (`additionalProperties: false`, zero fuzzy coercion, reserved `id`/`op` rejection) and `<=24 KiB` bounded output. |
 
 ### Typical 3-Step Session
@@ -39,6 +39,31 @@ To avoid `tools/list` token bloat and preserve warm LLM prompt-prefix caching, t
 1. `board_status()` -> locate stable `/dev/serial/by-id/...` port and confirm `lock_state: "free"`.
 2. `find(query="chip:s3 verb:capture")` -> inspect `esp_scope` + `capture_*` flat schemas and the `scope-capture` guide in one call.
 3. `run(name="esp_scope", arguments={"port": "/dev/serial/by-id/...", "ch": 0, "rate_hz": 50000, "n": 256})` -> returns a compact `capture_id` handle and summary stats (never dumps raw waveform arrays inline).
+
+## Before You Write Code: Reusable C Parts, Chip Quirks and Gaps
+
+`find()` also knows what a new program can build on. Give it the task in words, or a prefix:
+
+| Ask | Answer |
+|---|---|
+| `find("continuous sensor data esp32 s3 filtering send to computer")` | The parts for the job, such as the FIR filter and the lossless capture over USB, and whether each one is ready or only a demo |
+| `find("driver:i2c")`, `find("driver:capture-stream")` | The parts with that name, tag or header |
+| `find("chip:c5 quirks")` | The chip: flash offset, memory, how many images have run on it, its traps, those of its boards in [boards/](../boards/), and the parts that it doesn't have |
+| `find("chip:c5")` | The same, and a list of the parts that it has |
+| `find("save high score deep sleep")` | What is missing in this project, and what to do instead |
+| `find("all", category="capability")` | All parts, demos and gaps in one short list |
+
+What an entry in `capabilities` says:
+
+* **`status`:** `ready_to_call` has a header with functions for your program. `demo_only` runs inside a program or a self-test of this project, and `missing` says what you would have to write first. `not_implemented` isn't there at all, so tell your user before you start.
+* **`chips`:** the evidence on each chip, from `L2` (only built) to `L5` (two boards). Never carry it over to another chip. `not_on` marks a part that your chip doesn't have.
+* **`signatures`, `sources` and `template_or_example`:** the C functions as they are in the header, the files to link, and one command that makes a new program with this part in it and builds it. Run that command from the root of this project, with the compiler on the `PATH`.
+* **`measured_performance`:** numbers, each with the conditions that it was measured under.
+* **`conflicts_and_quirks`:** what the part takes for itself, such as a DMA channel, a timer or pins, and its traps.
+
+A question in words gets up to four entries with everything in them. Others that fit are named in `more_capabilities`, and `find("driver:<id>")` opens any of them. Nothing of this is in `tools/list`, so it costs no tokens until an agent asks.
+
+The entries are in [mcp_catalog.py](../host/mcp_catalog.py). [The test](../tests/test_mcp_server.py) compares their paths, functions, numbers, levels and status with the headers and pages that they come from. If you change one of those, change the entry, too.
 
 ## Gated Tool Suite
 

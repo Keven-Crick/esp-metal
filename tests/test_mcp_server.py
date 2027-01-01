@@ -200,9 +200,9 @@ def test_initialize_and_static_tools_list() -> None:
         tools = r_list["result"]["tools"]
         assert [t["name"] for t in tools] == ["find", "run", "board_status"]
 
+        # Every agent pays for this list at every start, so what find() can answer must not show up here: about 403 tokens.
         raw_list = json.dumps(r_list, separators=(",", ":"))
-        assert len(raw_list.encode("utf-8")) < 5000, f"tools/list too large: {len(raw_list)} bytes"
-        assert (len(raw_list) // 4) < 1500, f"tools/list tokens too large: ~{len(raw_list) // 4}"
+        assert len(raw_list) // 4 <= 450, f"tools/list tokens too large: ~{len(raw_list) // 4}"
 
         for t in tools:
             sc = t["inputSchema"]
@@ -279,6 +279,138 @@ def test_find_discovery_and_guides() -> None:
     res_rf = call_find(query="guide:rf-safety")
     assert res_rf["guides"][0]["id"] == "rf-safety"
     assert "heltec_park" in res_rf["guides"][0]["body"]
+
+
+def _find(query: str, **kwargs) -> dict:
+    """Ask as a client does. An answer that is too large for one message would come back as a file."""
+    params = {"name": "find", "arguments": {"query": query, **kwargs}}
+    result = mcp_server.EspMcpServer().handle({"jsonrpc": "2.0", "id": 11, "method": "tools/call", "params": params})["result"]
+    assert result["isError"] is False and "truncated" not in result["structuredContent"], result
+    return result["structuredContent"]
+
+
+def test_find_reusable_parts_for_real_questions() -> None:
+    def parts(query: str, **kwargs) -> dict[str, dict]:
+        return {c["id"]: c for c in _find(query, **kwargs)["capabilities"]}
+
+    # From a sensor to the PC: the ADC is only a demo, and the fast USB link has a catch.
+    for query in (
+        "continuous sensor data esp32 s3 filtering send to computer",
+        "I need to continuously process sensor data on an ESP32-S3, perform filtering and send the results to a computer. "
+        "What existing components should I use?",
+    ):
+        got = parts(query)
+        assert got["adc"]["status"] == "demo_only" and "live_scope_main.c" in str(got["adc"]["template_or_example"]) and got["adc"]["missing"]
+        assert got["pie-dsp"]["status"] == "ready_to_call" and got["pie-dsp"]["header"] == "baremetal/dsp/pie_kernels.h"
+        assert any("ebm_pie_fir_q15(" in s for s in got["pie-dsp"]["signatures"])
+        stream = got["capture-stream"]
+        assert stream["status"] == "ready_to_call" and stream["header"].endswith("/capture_stream.h")
+        assert "--chip s3 --template pie_stream" in stream["template_or_example"][0] and "63 bytes" in str(stream["conflicts_and_quirks"])
+        assert got["usb-otg-bulk"]["header"].endswith("/dwc2_otg_s3.h") and "RAM images only" in str(got["usb-otg-bulk"]["conflicts_and_quirks"])
+
+    got = parts("dual core contention classic esp32")
+    bank = got["sram0-code-bank"]
+    assert "EBM_SRAM0" in bank["signatures"][0] and "--chip esp32 --template dualcore_sram0" in bank["template_or_example"][0]
+    assert "1.98x to 2.00x" in bank["measured_performance"][0] and "1.04x to 1.50x" in bank["measured_performance"][0]
+    assert got["dual-core"]["header"].endswith("/cpu1_rt.h") and "baremetal/drivers/ebm_spsc.h" in got["dual-core"]["sources"]
+
+    answer = _find("esp32 c5 radio 2.4 ghz quirks flash offset")
+    (chip,), radio = answer["chips"], answer["capabilities"][0]
+    assert chip["chip"] == "c5" and chip["flash_offset"] == "0x2000" and "--after watchdog-reset" in str(chip["quirks"])
+    assert radio["id"] == "c5-radio" and radio["header"] == "baremetal/c5/rf_rx.h"
+    for fact in ("tunes 2096 to 2826 and 4730 to 6364 MHz", "confirmed at 17 frequencies from 2120 to 2600.55 MHz", "Apache-2.0", "libphy.a", "RAM images only"):
+        assert fact in str(radio["conflicts_and_quirks"]), fact
+
+    # What is missing is said to be missing, and nothing else is offered instead.
+    got = parts("save high score to flash or deep sleep battery handheld")
+    assert {i: c["status"] for i, c in got.items()} == dict.fromkeys(("flash-storage", "sleep", "battery-gauge"), "not_implemented")
+
+    for query, first in (
+        ("usb 63 bytes", "capture-stream"), ("read adc knob", "adc"), ("drive qspi display", "spi-display"), ("st7789", "spi-display"),
+        ("connect to wifi and publish mqtt", "wireless-stacks"), ("undefined reference to memcpy", "c-library"), ("send CAN frames", "can-bus"),
+        ("driver:simd fir", "pie-dsp"), ("driver:capture_stream", "capture-stream"), ("app:split_bank", "dual-core"), ("driver:gpio chip:s3", "gpio"),
+    ):
+        assert next(iter(parts(query))) == first, (query, list(parts(query)))
+
+    # A chip by itself: its limits, the traps of its boards, and what there is for it. Another chip's part is marked.
+    answer = _find("chip:s3")
+    assert "heltec_park" in str(answer["chips"][0]["board_traps"]) and "c5-radio" in answer["chips"][0]["not_on_this_chip"]
+    assert all("s3" in c["chips"] for c in answer["capabilities"]) and "driver:<id>" in answer["hint"]
+    assert parts("chip:c5 driver:i2c-master")["i2c-master"]["not_on"] == ["c5"]
+    assert not parts("chip:h2") and "for h2" in _find("chip:h2")["hint"]
+    assert all(c["images_that_ran_on_a_board"].startswith("0 of") for c in _find("esp32-c6 or esp32-p4")["chips"])
+
+    # Even with everything in it, an answer fits into one message, and it names the parts that did not get in.
+    assert [c["chip"] for c in _find("chip:s3 chip:c5", detail="full")["chips"]] == ["s3", "c5"]
+    assert "i2s-audio" in _find("chip:s3 stream audio from an i2s microphone to the pc", detail="full")["more_capabilities"]
+
+    # category leaves the rest out, in both directions. A tool's name and the verbs ask for tools.
+    listed = _find("all", category="capability")
+    assert [c["id"] for c in listed["capabilities"]] == [c.id for c in mcp_catalog.CAPABILITIES] and not listed["tools"] and not listed["guides"]
+    for query, kwargs in (("scope", {"category": "rpc"}), ("guide:all", {}), ("esp_scope", {}), ("verb:export", {})):
+        assert "capabilities" not in _find(query, **kwargs), query
+
+
+def test_part_catalog_matches_the_repository() -> None:
+    """Whoever changes a header, a page or the evidence finds out here what the catalog still says about it."""
+    read = lambda path: path.read_text(encoding="utf-8", errors="replace")
+    path_in, number_in = r"(?:baremetal|bench|boards|docs|examples|host|scripts|templates|usb|web)/[\w./-]*\w", r"0x[0-9a-f]+|\d+(?:,\d{3})*(?:\.\d+)?"
+    docs = [*sorted((ROOT / "docs").glob("*.md")), ROOT / "bench/README.md"]
+    code = [p for p in sorted((ROOT / "baremetal").rglob("*")) if p.suffix in (".c", ".h", ".S", ".md", ".ld") and "tests" not in p.parts]
+    code_text = "\n".join(map(read, code))
+    documented = set(re.findall(number_in, "\n".join(map(read, docs)).lower()))
+    known_numbers = documented | set(re.findall(number_in, code_text.lower()))
+
+    parts = mcp_catalog.CAPABILITIES
+    assert len({c.id for c in parts}) == len(parts)
+    for entry in (*parts, *mcp_catalog.CHIP_PROFILES.values()):
+        said = " ".join(str(value) for name, value in vars(entry).items() if name not in ("keywords", "doc_ref", "signatures"))
+        page, _, anchor = entry.doc_ref.partition("#")
+        anchors = {re.sub(r"[^\w\- ]", "", title.lower()).replace(" ", "-") for title in re.findall(r"^#+ (.+)$", read(ROOT / page), re.M)}
+        assert not anchor or anchor in anchors, entry.doc_ref
+        for path in re.findall(path_in, said):
+            assert (ROOT / path).exists(), (entry.name, path)
+        for function in re.findall(r"\b(\w+)\(\)", said):
+            assert re.search(rf"\b{function}\s*\(", code_text), (entry.name, function)
+        for number in re.findall(number_in, said.lower()):
+            assert number in known_numbers, (entry.name, number)
+
+    levels = {(i["chip"], i["app"]): i["level"] for i in sorted(mcp_catalog.load_firmware_catalog_data(ROOT)[0], key=lambda i: i["level"])}
+    levels |= {(chip.lower(), template): "L3" for template, chip in re.findall(r"^\| `(\w+)`, (\w+) \|", read(ROOT / "docs/BENCH_RESULTS.md"), re.M)}
+    for c in parts:
+        assert set(c.apps) <= {*mcp_catalog.ALL_APPS, *mcp_catalog.TEMPLATE_CHIPS}, (c.id, c.apps)
+        headers = [p for p in (c.header, *c.sources) if p.endswith(".h") or (p and not c.header)]
+        declared = " ".join(" ".join(read(ROOT / p) for p in headers).split())
+        for signature in c.signatures:
+            assert signature in declared, (c.id, signature)
+        for number in re.findall(number_in, " ".join(c.performance)):
+            assert number in documented, (c.id, number)
+        for chip, evidence in c.chips.items():
+            proven = max(levels.get((chip, app), "L2") for app in (*c.apps, ""))
+            if "in the build before" in evidence:  # its board was not there for the current images, see docs/BENCH_RESULTS.md
+                assert "gfx_amoled18" in c.apps
+                proven = "L4"
+            assert re.search(r"L[2-5]", evidence)[0] <= proven, (c.id, chip, evidence, proven)
+
+    # The page for people and the catalog have to agree on what is ready, what is a demo and what is missing.
+    sections = dict(re.findall(r"^## ([^\n]+)\n(.*?)(?=^## |\Z)", read(ROOT / "docs/DEVELOPER_CAPABILITIES.md"), re.M | re.S))
+    for status, text in (
+        ("ready_to_call", sections["Ready to call"] + sections["New: taken out of the demos"]),
+        ("demo_only", sections["Only inside a demo or a self-test"]),
+    ):
+        listed = set(re.findall(r"\]\(\.\./(baremetal/[\w/]+\.[chS])\)", text))
+        files = {c.id: {c.header, *c.sources, *re.findall(path_in, c.example)} for c in parts if c.status == status}
+        assert listed <= set().union(*files.values()), (status, "no part in the catalog has", listed - set().union(*files.values()))
+        for c in parts:
+            # ebm_telemetry.h can be called on every chip, but that page leaves it out.
+            if c.status == status and c.id != "ebm1-frames":
+                assert files[c.id] & listed or c.doc_ref.removeprefix("docs/") in text, (c.id, "is not " + status + " on that page")
+    absent = [c.id for c in parts if c.status == "not_implemented" and c.doc_ref.endswith("#not-there-at-all")]
+    assert len(re.findall(r"^\* \*\*", sections["Not there at all"], re.M)) == len(absent), absent
+
+    usage = subprocess.run(["bash", ROOT / "scripts/new_app.sh"], capture_output=True, text=True).stderr
+    offered = {name: tuple(chips.split(", ")) for name, chips in re.findall(r"^  ([a-z]\w+) +((?:\w+, )*\w+)  ", usage, re.M)}
+    assert offered == mcp_catalog.TEMPLATE_CHIPS, offered
 
 
 def test_run_strict_validation_and_self_healing_errors() -> None:
@@ -1140,6 +1272,8 @@ def test_rpc_check_direct_compatibility_and_crc_fail_closed() -> None:
 def main() -> None:
     test_initialize_and_static_tools_list()
     test_find_discovery_and_guides()
+    test_find_reusable_parts_for_real_questions()
+    test_part_catalog_matches_the_repository()
     test_run_strict_validation_and_self_healing_errors()
     test_capture_store_vcd_lru_and_spill()
     test_firmware_catalog_build_and_flash_safety_gates()
@@ -1148,7 +1282,7 @@ def main() -> None:
     test_stdio_subprocess_stdout_purity()
     test_first_call_after_opening()
     test_rpc_check_direct_compatibility_and_crc_fail_closed()
-    print("test_mcp_server: ALL PASS (gated 3-tool MCP + find/run + capture LRU/VCD/spill + flock/TIOCEXCL + stdout purity + safety_gate)")
+    print("test_mcp_server: ALL PASS (gated 3-tool MCP + find/run + part catalog + capture LRU/VCD/spill + flock/TIOCEXCL + stdout purity + safety_gate)")
 
 
 if __name__ == "__main__":

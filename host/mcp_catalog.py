@@ -1,20 +1,23 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """Single-source-of-truth gated tool registry, strict schema validator, BM25+prefix search,
-live repository firmware catalog reader, and compact workflow guides."""
+live repository firmware catalog reader, compact workflow guides, and the reusable C parts with their chips and quirks."""
 
 from __future__ import annotations
 
 import difflib
+import json
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+
 SERVER_INSTRUCTIONS = (
-    "Pure-stdlib gated MCP server for zero-SDK ESP32 bench hardware, EBM1 captures, and reproducible firmware. "
-    "Call board_status() for read-only serial inventory, find(query) to discover tools and workflow guides "
-    "(prefixes: verb:, chip:, app:, driver:, guide:), and run(name, arguments) to execute."
+    "ESP32 bench hardware and firmware without an SDK. Before you write code, call find(query): it knows the "
+    "reusable C drivers, what is only a demo or missing, chip quirks, tools and guides "
+    "(prefixes: verb:, chip:, app:, driver:, guide:). board_status() lists ports, run(name, arguments) executes."
 )
 
 CHIPS = ("s3", "c3", "c5", "c6", "p4", "esp32")
@@ -181,7 +184,7 @@ def load_firmware_catalog_data(repo_root: Path) -> tuple[list[dict[str, Any]], s
     return images, pairs
 
 
-ALL_APPS = tuple(sorted({app for _, app in load_firmware_catalog_data(Path(__file__).resolve().parents[1])[1]}))
+ALL_APPS = tuple(sorted({app for _, app in load_firmware_catalog_data(_REPO_ROOT)[1]}))
 
 
 def _schema(props: dict[str, Any], required: list[str] | None = None) -> dict[str, Any]:
@@ -200,8 +203,8 @@ TOP_LEVEL_TOOLS: list[dict[str, Any]] = [
     {
         "name": "find",
         "description": (
-            "Search gated ESP32 hardware RPC, capture, firmware, and guide tools by keyword or typed prefix "
-            "(verb:, chip:, app:, driver:, guide:). Returns descriptions, flat schemas, and workflow guides."
+            "Search ESP32 bench tools, guides and reusable C drivers by keyword or typed prefix "
+            "(verb:, chip:, app:, driver:, guide:). Returns schemas, signatures, tested status and quirks."
         ),
         "inputSchema": _schema(
             {
@@ -212,7 +215,7 @@ TOP_LEVEL_TOOLS: list[dict[str, Any]] = [
                 },
                 "category": {
                     "type": "string",
-                    "enum": ["all", "rpc", "capture", "firmware", "guide"],
+                    "enum": ["all", "rpc", "capture", "firmware", "guide", "capability"],
                     "description": "Optional category filter.",
                 },
                 "detail": {
@@ -421,6 +424,1165 @@ WORKFLOW_GUIDES: tuple[GuideSpec, ...] = (
 )
 
 GUIDES_BY_ID: dict[str, GuideSpec] = {g.id: g for g in WORKFLOW_GUIDES}
+
+
+# ---------------- Reusable C Parts and Chip Profiles ----------------
+
+@dataclass(frozen=True)
+class CapabilitySpec:
+    """A part of this project that a new program can call, that only a demo has so far, or that is missing.
+
+    The status is that of docs/DEVELOPER_CAPABILITIES.md. tests/test_mcp_server.py compares every path, anchor, declaration,
+    number and evidence level in here with the files that they come from.
+    """
+
+    id: str
+    name: str
+    status: str  # ready_to_call, demo_only or not_implemented
+    doc_ref: str
+    keywords: str  # what else people call it
+    drivers: tuple[str, ...] = ()  # for driver:, besides the names of its files
+    chips: dict[str, str] = field(default_factory=dict)  # evidence for each chip that has it, never carried over to another
+    header: str = ""
+    sources: tuple[str, ...] = ()  # if it is ready, all that has to be linked. Otherwise where to copy from
+    signatures: tuple[str, ...] = ()
+    template: str = "starter"  # to begin with, on the chips that it supports
+    example: str = ""
+    apps: tuple[str, ...] = ()  # images and templates with this part in them
+    missing: str = ""
+    performance: tuple[str, ...] = ()
+    quirks: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class ChipProfile:
+    name: str
+    cpu: str
+    memory: str
+    tested_on: str
+    quirks: tuple[str, ...]
+    doc_ref: str
+
+
+TEMPLATE_CHIPS: dict[str, tuple[str, ...]] = {
+    "starter": ("s3", "c3", "esp32", "c5", "c6"),
+    "game_2d": ("s3",),
+    "gfx_display": ("s3",),
+    "synth_audio": ("s3", "c3", "esp32"),
+    "dualcore_sram0": ("esp32",),
+    "pie_stream": ("s3",),
+}
+
+LEVEL_SCALE = (
+    "L2 only built. L3 ran on a board from RAM. L4 also started from flash after two or more resets. L5 on two boards. "
+    "Your own program starts at L2, even if it is made of L4 parts."
+)
+
+_READY = "docs/DEVELOPER_CAPABILITIES.md#ready-to-call"
+_DEMO = "docs/DEVELOPER_CAPABILITIES.md#only-inside-a-demo-or-a-self-test"
+_ABSENT = "docs/DEVELOPER_CAPABILITIES.md#not-there-at-all"
+_PILLARS = "docs/BENCH_RESULTS.md#simultaneous-3-channel-gdma-stress--other-verified-pillars"
+_ACCEL = "docs/BENCH_RESULTS.md#accelerator-suite-accel_suite-l3-and-l4"
+_GRAPHICS = (
+    "docs/BENCH_RESULTS.md#side-by-side-graphics--display-throughput-"
+    "sram-pie-vs-opi-psram-double-buffers-vs-physical-co5300-4-wire-qspi"
+)
+_SPI_DMA = "Takes GPSPI2 and GDMA channel 0. So do the displays, sx1262_rx.h and spi_uart_loop.c: one of them at a time."
+_TG0 = "Takes timer TG0/T0, which irq_start() needs as well: use only one of them."
+_DMA_MAP = (
+    "GDMA channel 0 is for the displays and SPI, channel 1 for I2S sound. The ADC demos reset all channels when a capture starts."
+)
+
+CAPABILITIES: tuple[CapabilitySpec, ...] = (
+    # ---- Ready to call ----
+    CapabilitySpec(
+        id="core",
+        name="Start-up, text to and from the PC, cycle counter, delays, chip temperature",
+        status="ready_to_call",
+        doc_ref=_READY,
+        keywords="hello world boot serial console print log uart key keyboard time millis micros wait tsens main skeleton",
+        drivers=("serial", "tsens"),
+        chips={"s3": "L5", "c3": "L4", "esp32": "L4", "c5": "L4", "c6": "L2", "p4": "L2"},
+        header="baremetal/core/ebm.h",
+        sources=("baremetal/core/boot.c", "baremetal/core/serial.c", "baremetal/core/sensor.c"),
+        signatures=(
+            "void send_log(void)", "void text(const char *)", "void number(u32)", "void newline(void)", "int try_get(u8 *)",
+            "int can_print(void)", "u32 cycles(void)", "void delay_us(u32)", "u32 temperature(void)",
+        ),
+        apps=("starter", "bringup", "instrument"),
+        quirks=(
+            "put(), text() and number() give up on a byte after 0.2 s if the PC does not read it. For data that must arrive, see capture-stream.",
+            "Nothing appears before send_log(). A program that must run without a PC leaves it out and asks can_print() in every round of its main loop.",
+            "try_get() and can_print() are L3 on S3, C3 and classic ESP32. The C5 only has try_get(), L2. C6 and P4 have c6_serial_getc_nb() and p4_serial_getc_nb().",
+            "cycles() starts over every 12 to 27 s, so only use differences. The clocks in timestamp-clock do not.",
+            "On S3 and C3, temperature() stops the program at about 65 C, on the classic ESP32 at 63 C.",
+        ),
+    ),
+    CapabilitySpec(
+        id="gpio",
+        name="Digital pins: buttons, LEDs, open drain, routing a signal to any pin",
+        status="ready_to_call",
+        doc_ref=_READY,
+        keywords="gpio pin digital input output button switch led blink relay pullup pull-up toggle iomux matrix gpio26 gpio33",
+        drivers=("gpio",),
+        chips={"s3": "L4", "c3": "L4", "esp32": "L4"},
+        header="baremetal/drivers/gpio_hal.h",
+        signatures=(
+            "void ebm_gpio_simple_out(u32 pin, int initial_level)", "void ebm_gpio_write(u32 pin, int level)",
+            "int ebm_gpio_read(u32 pin)", "void ebm_gpio_pad_cfg(u32 pin, int input_en, int pull_up, u32 drive)",
+            "void ebm_gpio_out_enable(u32 pin, int en)", "void ebm_gpio_route_out(u32 pin, u32 sig, int force_oen)",
+        ),
+        example="baremetal/apps/mcp_rpc_main.c",
+        apps=("mcp_rpc",),
+        quirks=(
+            "Empty on C5, C6 and P4 on purpose: something else is at these addresses there. C6 and P4 have c6_gpio_write(), p4_gpio_write() "
+            "and so on in their own headers, L2. The C5 only has the self-test c5_gpio_test().",
+            "Classic ESP32: pins such as GPIO26 and GPIO33 ignore its pull-up. Use a resistor there.",
+            "No pull-down and no pin interrupts. Pins to leave alone: guide wiring-safety.",
+        ),
+    ),
+    CapabilitySpec(
+        id="gfx",
+        name="2D drawing in RGB565: rectangles, sprites with a transparent colour, 50% blending, tile maps, text",
+        status="ready_to_call",
+        doc_ref=_GRAPHICS,
+        keywords="graphics game sprite blit fill tilemap font text number draw screen picture image framebuffer animation simd pie vector ui",
+        drivers=("gfx", "graphics", "pie", "simd"),
+        chips={
+            "s3": "L4 with vector code. Large text and numbers L3", "c3": "L4 for rectangles and text, else L2",
+            "esp32": "L2", "c5": "L2", "c6": "L2", "p4": "L2",
+        },
+        header="baremetal/gfx/ebm_gfx.h",
+        sources=("baremetal/gfx/gfx.c", "baremetal/gfx/gfx_font8x8.c", "baremetal/gfx/gfx_pie_s3.S"),
+        signatures=(
+            "int ebm_fb_init(ebm_fb_t *fb, u16 *pixels, i32 w, i32 h, i32 stride)",
+            "void ebm_gfx_fill_rect(ebm_fb_t *fb, i32 x, i32 y, i32 w, i32 h, u16 color)",
+            "void ebm_gfx_blit_colorkey(ebm_fb_t *fb, i32 dx, i32 dy, const u16 *src, i32 sw, i32 sh, i32 src_stride, u16 key)",
+            "void ebm_gfx_draw_text_scaled(ebm_fb_t *fb, i32 x, i32 y, const char *str, i32 scale, u16 fg)",
+            "i32 ebm_gfx_draw_number(ebm_fb_t *fb, i32 x, i32 y, u32 value, i32 scale, u16 fg)",
+            "void ebm_gfx_pie_enable(void)",
+        ),
+        template="gfx_display",
+        example="templates/game_2d/main.c",
+        apps=("gfx_bench", "gfx_amoled18", "audio_i2c", "toolkit_stress", "game_2d", "gfx_display"),
+        performance=(
+            "S3 at 240 MHz in internal RAM, in the build before the current one: fill 900.94 MPix/s (7.675x plain C), byte swap 540.80 (15.781x), "
+            "opaque blit 416.85 (7.041x), transparent blit 183.18 (3.967x), 50% blend 115.43 (6.288x)",
+            "The same build drew a 368 x 448 game scene 212.04 times per second into internal RAM. That is no display rate",
+            "S3, full frames in PSRAM without a display, by way of 16-row strips in internal RAM: 73.95 per second at 320 x 480, 69.66 at 368 x 448. "
+            "Drawn straight into PSRAM: 52.39 and 48.95",
+        ),
+        quirks=(
+            "Call ebm_gfx_pie_enable() once on each core that draws. ebm_screen_init() does it for the core that calls it.",
+            "Vector code only helps if picture and target are equally far from a multiple of 8 pixels.",
+            "Do not draw straight into PSRAM: the 32 KiB data cache thrashes. Use strips, see screen-strips.",
+            "RGB565 only. It cannot turn, mirror or scale pictures. Displays want the high byte first: ebm_gfx_bswap_span().",
+            "Checked by checksums. Nobody has looked at a picture yet.",
+        ),
+    ),
+    CapabilitySpec(
+        id="screen-strips",
+        name="Pictures larger than the RAM: draw one strip while DMA sends the one before to the display",
+        status="ready_to_call",
+        doc_ref="docs/BENCH_RESULTS.md#the-templates-for-games-graphics-and-sound-l3",
+        keywords="screen frame loop game fps framebuffer double buffer strip tearing animation handheld display draw",
+        drivers=("gfx", "graphics", "display", "screen"),
+        chips={"s3": "L3 for drawing, L2 for sending meanwhile", "c3": "L2"},
+        header="baremetal/gfx/ebm_screen.h",
+        sources=(
+            "baremetal/gfx/screen.c", "baremetal/gfx/gfx.c", "baremetal/gfx/gfx_font8x8.c", "baremetal/gfx/gfx_pie_s3.S",
+            "baremetal/drivers/qspi_display.c", "baremetal/drivers/spi_display.c", "baremetal/drivers/i2c_master.c",
+            "baremetal/drivers/i2c_devices.c",
+        ),
+        signatures=(
+            "int ebm_screen_init(ebm_screen_t *s, const ebm_panel_t *panel, int connected, u16 *pixels, i32 rows)",
+            "ebm_fb_t *ebm_screen_next(ebm_screen_t *s)", "void ebm_screen_report(ebm_screen_t *s)",
+        ),
+        template="game_2d",
+        example="templates/gfx_display/main.c",
+        apps=("game_2d", "gfx_display"),
+        performance=(
+            "S3, 368 x 448 pixels, drawn only and nothing sent: game_2d 761 to 762 pictures per second, gfx_display 516 to 536",
+        ),
+        quirks=(
+            _SPI_DMA,
+            "pixels holds two strips in internal RAM, 16-byte aligned, at most 32,736 bytes each.",
+            "Fill all of every strip: an older one is still in it.",
+            "ebm_screen_report() never waits for the PC. Its line fits into one USB packet, also with the largest numbers.",
+            "Without a display pass connected = 0. It draws and measures all the same.",
+        ),
+    ),
+    CapabilitySpec(
+        id="display-co5300",
+        name="QSPI display of the Waveshare ESP32-S3-Touch-AMOLED-1.8 V2 (CO5300, 368 x 448)",
+        status="ready_to_call",
+        doc_ref=_GRAPHICS,
+        keywords="qspi display drive screen panel lcd oled amoled waveshare co5300 fps dma brightness tearing sh8601",
+        drivers=("display", "qspi", "panel", "screen", "amoled"),
+        chips={
+            "s3": "L4 in the build before the current one. ebm_panel_start_amoled18(), ebm_panel_start_window_dma() and ebm_panel_set_brightness() are L2",
+            "c3": "L2, sending only",
+        },
+        header="baremetal/drivers/qspi_display.h",
+        sources=(
+            "baremetal/drivers/qspi_display.c", "baremetal/drivers/spi_display.h", "baremetal/drivers/spi_display.c",
+            "baremetal/drivers/i2c_master.c", "baremetal/drivers/i2c_devices.c",
+        ),
+        signatures=(
+            "int ebm_panel_start_amoled18(ebm_panel_t *p)",
+            "int ebm_panel_start_window_dma(const ebm_panel_t *p, u16 x0, u16 y0, u16 w, u16 h, const u16 *rgb565_be, "
+            "ebm_gdma_tx_desc_t *descs, u32 max_descs)",
+            "int ebm_spi_disp_wait_dma(void)", "int ebm_panel_set_brightness(const ebm_panel_t *p, u8 level)",
+        ),
+        template="gfx_display",
+        example="baremetal/apps/game_demo_s3_main.c",
+        apps=("gfx_amoled18", "game_2d", "gfx_display"),
+        performance=(
+            "Bus to the CO5300 with both cores, in the build before the current one: 119.60 FPS at 80 MHz (39.436 MB/s), 60.13 at 40 MHz, "
+            "30.14 at 20 MHz. The bus was measured, not the picture",
+        ),
+        quirks=(
+            _SPI_DMA,
+            "I2S sound uses GDMA channel 1 and runs beside it.",
+            "Only version 2 of the board. On any other, also version 1 with its SH8601, ebm_panel_start_amoled18() returns 0 and leaves the display pins alone.",
+            "Call ebm_spi_disp_wait_dma() before you touch the pixels again or send anything else. ebm_panel_push_window_dma() takes the same arguments and waits itself.",
+            "Pictures can tear, because the TE pin is not used. Nobody has looked at the glass yet.",
+        ),
+    ),
+    CapabilitySpec(
+        id="touch",
+        name="Touch screens (CST816, CST820, FT3168, FT6336) and the TCA9554 I/O chip, over I2C",
+        status="ready_to_call",
+        doc_ref=_READY,
+        keywords="touch touchscreen finger tap capacitive cst816 cst820 ft3168 ft6336 tca9554 expander input",
+        drivers=("touch", "i2c"),
+        chips={
+            "s3": "L4 in the build before the current one, with a CST820 and a TCA9554",
+            "c3": "L2, none connected yet", "esp32": "L2, none connected yet",
+        },
+        header="baremetal/drivers/i2c_devices.h",
+        sources=("baremetal/drivers/i2c_devices.c", "baremetal/drivers/i2c_master.c"),
+        signatures=(
+            "ebm_i2c_err_t ebm_touch_read(u8 addr7, u16 max_x, u16 max_y, ebm_touch_pt_t *out)",
+            "ebm_i2c_err_t ebm_tca9554_write_reg(u8 addr7, u8 reg, u8 val)",
+            "ebm_i2c_err_t ebm_i2c_read_reg8(u8 addr7, u8 reg, u8 *val)",
+        ),
+        template="gfx_display",
+        apps=("gfx_amoled18", "game_2d", "gfx_display"),
+        quirks=(
+            "After ebm_panel_start_amoled18() the bus is open already. Otherwise call ebm_i2c_init() first.",
+            "The touch chip answers. Nobody has checked whether it finds a finger in the right place.",
+        ),
+    ),
+    CapabilitySpec(
+        id="i2c-master",
+        name="I2C master: read and write the registers of sensors and other chips",
+        status="ready_to_call",
+        doc_ref=_READY,
+        keywords="i2c iic twi bus sda scl scan address register sensor module breakout qwiic 400khz",
+        drivers=("i2c",),
+        chips={
+            "s3": "L4. Six chips answered in the build before the current one", "c3": "L4, with an empty bus", "esp32": "L4, with an empty bus",
+        },
+        header="baremetal/drivers/i2c_master.h",
+        sources=("baremetal/drivers/i2c_master.c",),
+        signatures=(
+            "ebm_i2c_err_t ebm_i2c_init(u32 pin_sda, u32 pin_scl, u32 bus_hz)", "ebm_i2c_err_t ebm_i2c_probe(u8 addr7)",
+            "ebm_i2c_err_t ebm_i2c_write(u8 addr7, const u8 *tx, u32 tx_len)",
+            "ebm_i2c_err_t ebm_i2c_write_read(u8 addr7, const u8 *tx, u32 tx_len, u8 *rx, u32 rx_len)",
+            "u32 ebm_i2c_scan(u32 found_bitmap[4])",
+        ),
+        example="baremetal/drivers/i2c_devices.c",
+        apps=("mcp_rpc", "gfx_amoled18", "gfx_bench", "audio_i2c", "dac_audio", "game_2d", "gfx_display"),
+        quirks=(
+            "One bus, I2C0, at 100,000 or 400,000 Hz. At most 31 bytes at a time, 30 for the write part of ebm_i2c_write_read(). Your program waits for them.",
+            "Only built so far (L2): ebm_i2c_scan() and ebm_i2c_read(), and on C3 and classic ESP32 also ebm_i2c_write().",
+            "Not on C5, C6 and P4. The C5 only has the scan of its bring-up, c5_i2c0_scan().",
+        ),
+    ),
+    CapabilitySpec(
+        id="synth",
+        name="Synthesizer: four voices of sine, square, triangle or noise, each with an envelope",
+        status="ready_to_call",
+        doc_ref="docs/BENCH_RESULTS.md#the-templates-for-games-graphics-and-sound-l3",
+        keywords="synthesizer synth audio sound play music note tone beep melody polyphonic voice adsr envelope oscillator chiptune",
+        drivers=("audio", "synth", "sound"),
+        chips={"s3": "L4", "c3": "L4", "esp32": "L4", "c5": "L2", "c6": "L2", "p4": "L2"},
+        header="baremetal/audio/ebm_audio.h",
+        sources=("baremetal/audio/audio_synth.c",),
+        signatures=(
+            "void ebm_synth_init(ebm_synth_t *s, u32 sample_rate_hz)",
+            "void ebm_synth_note_on(ebm_synth_t *s, u32 voice_idx, ebm_wave_t wave, u32 freq_hz, u16 gain, u16 attack_step, u16 decay_step, "
+            "u16 sustain_level, u16 release_step, u8 duty)",
+            "void ebm_synth_note_off(ebm_synth_t *s, u32 voice_idx)",
+            "void ebm_synth_render_i16(ebm_synth_t *s, i16 *out_pcm, u32 count)",
+        ),
+        template="synth_audio",
+        apps=("gfx_bench", "audio_i2c", "dac_audio", "toolkit_stress", "gfx_amoled18", "synth_audio", "game_2d"),
+        performance=("The synth_audio template takes 1% of the CPU on the S3, 2% on the C3 and 3% on the classic ESP32, from RAM",),
+        quirks=(
+            "Needs a way out of the chip: i2s-audio on S3 and C3, dac-audio on the classic ESP32.",
+            "Notes are in whole Hz. templates/synth_audio/main.c shows how to get low ones exactly. It is also the only program with ebm_synth_note_off(), so that is L3.",
+            "No fifth voice, no effects, no recorded sounds. Nobody has listened to it yet.",
+        ),
+    ),
+    CapabilitySpec(
+        id="i2s-audio",
+        name="Sound out on ESP32-S3 and C3: an I2S amplifier, or a single pin with a filter",
+        status="ready_to_call",
+        doc_ref="docs/DEVELOPER_CAPABILITIES.md#new-taken-out-of-the-demos",
+        keywords="i2s audio sound speaker amplifier max98357a play playback output pcm dma sdm sigma-delta bclk lrc",
+        drivers=("audio", "i2s", "sdm", "sound"),
+        chips={
+            "s3": "L4 in blocks of 8 ms and from a single pin. Without an end (ebm_i2s_ring_*) L3",
+            "c3": "L4 in blocks of 8 ms and from a single pin. Without an end (ebm_i2s_ring_*) L3",
+        },
+        header="baremetal/audio/ebm_audio.h",
+        sources=("baremetal/audio/audio_hw.c", "baremetal/drivers/spi_display.c"),
+        signatures=(
+            "int ebm_i2s_tx_init(const ebm_i2s_cfg_t *cfg)",
+            "int ebm_i2s_ring_start(ebm_i2s_ring_t *r, i16 *stereo_frames, u32 block_bytes)",
+            "i16 *ebm_i2s_ring_next(ebm_i2s_ring_t *r)", "void ebm_i2s_tx_stop(void)",
+            "int ebm_i2s_calc_clkm(u32 src_hz, u32 sample_rate_hz, ebm_i2s_clk_plan_t *out)",
+            "int ebm_sdm_init(u32 gpio_pin, u32 channel, u8 prescale)", "void ebm_sdm_write_i8(u32 channel, i8 duty)",
+        ),
+        template="synth_audio",
+        apps=("gfx_bench", "audio_i2c", "toolkit_stress", "synth_audio", "game_2d"),
+        performance=("A version of synth_audio with counters: no block came late on S3 and C3",),
+        quirks=(
+            "Takes I2S0 and GDMA channel 1. A display on channel 0 runs beside it.",
+            "Fill each block again within 3 blocks, or old sound is heard again.",
+            "The real rate can differ: 16,000 is 16,026, but 44,100 is 44,643, a fifth of a semitone too high. ebm_i2s_calc_clkm() tells you.",
+            "synth_audio expects BCLK on GPIO4, LRC on GPIO5 and DIN on GPIO6.",
+            "Single pin: your program writes every value on time. Nothing was measured at the pin.",
+        ),
+    ),
+    CapabilitySpec(
+        id="dac-audio",
+        name="Sound from the 8-bit DAC of the classic ESP32, on GPIO25",
+        status="ready_to_call",
+        doc_ref="docs/BENCH_RESULTS.md#classic-esp32-lx6-8-bit-dac1--level-2-asm-isr-dac_audio",
+        keywords="dac audio sound speaker amplifier play playback output analog waveform gpio25",
+        drivers=("audio", "dac", "sound"),
+        chips={"esp32": "L4, with the values read back"},
+        header="baremetal/audio/ebm_audio.h",
+        sources=("baremetal/audio/audio_hw.c", "baremetal/audio/audio_dac_lx6_isr.S", "baremetal/drivers/spi_display.c", "baremetal/drivers/ebm_spsc.h"),
+        signatures=(
+            "int ebm_dac_lx6_init(u32 channel_mask)", "int ebm_dac_lx6_irq_start(u32 sample_rate_hz, ebm_spsc_u8_t *ring)",
+            "void ebm_dac_lx6_irq_stop(void)", "u32 ebm_dac_lx6_isr_underruns(void)",
+            "int ebm_spsc_u8_push(ebm_spsc_u8_t *r, u8 val)", "u8 ebm_audio_i16_to_dac_u8(i16 sample)",
+        ),
+        template="synth_audio",
+        example="baremetal/apps/dac_audio_esp32_main.c",
+        apps=("dac_audio", "synth_audio"),
+        performance=("A version of synth_audio with counters: one sample was missing at the very start, and none of the 959,489 after it",),
+        quirks=(
+            _TG0,
+            "1,000 to 40,000 samples per second, 8 bits.",
+            "The pin is too weak for a speaker: connect it to the input of an amplifier. Nobody has listened to it yet.",
+        ),
+    ),
+    CapabilitySpec(
+        id="dual-core",
+        name="Second core: run a function on it, with lock-free queues between the two",
+        status="ready_to_call",
+        doc_ref=_READY,
+        keywords="dual core multicore cpu1 appcpu parallel thread task worker queue fifo ring buffer spsc speedup smp",
+        drivers=("cpu1", "spsc", "multicore", "queue"),
+        chips={"s3": "L4", "esp32": "L4 with the 8-bit queue (ebm_spsc_u8_*), the 16-bit one is L2"},
+        header="baremetal/drivers/cpu1_rt.h",
+        sources=("baremetal/drivers/cpu1_rt.c", "baremetal/drivers/cpu1_entry.S", "baremetal/drivers/ebm_spsc.h"),
+        signatures=(
+            "int ebm_cpu1_start(ebm_cpu1_fn_t fn)", "void ebm_cpu1_stop(void)",
+            "int ebm_spsc_i16_init(ebm_spsc_i16_t *r, i16 *storage, u32 cap)",
+            "u32 ebm_spsc_i16_push_many(ebm_spsc_i16_t *r, const i16 *src, u32 n)", "int ebm_spsc_i16_pop(ebm_spsc_i16_t *r, i16 *out)",
+            "int ebm_spsc_u8_push(ebm_spsc_u8_t *r, u8 val)",
+        ),
+        template="dualcore_sram0",
+        example="baremetal/apps/live_scope_main.c",
+        apps=("live_scope", "dsp_rmt", "split_bank", "dac_audio", "split_bank_bench", "dualcore_sram0"),
+        performance=("S3: the same checksum work is 1.982x as fast on two cores as on one. Classic ESP32: see sram0-code-bank",),
+        quirks=(
+            "Classic ESP32: two cores that fetch code from one SRAM bank keep waiting for each other. Give the second one a bank of its own: sram0-code-bank.",
+            "One writer and one reader per queue. Its size has to be a power of two.",
+            "On the S3, vector code needs ebm_pie_dsp_enable() on the second core, too.",
+            "ebm_cpu1_start() restarts the core, so it runs one function at a time. Its stack has 8 KiB.",
+        ),
+    ),
+    CapabilitySpec(
+        id="sram0-code-bank",
+        name="Two cores at full speed on the classic ESP32: EBM_SRAM0 gives the second one its own code bank",
+        status="ready_to_call",
+        doc_ref="docs/TOOLKIT_GUIDE.md#8-two-cores-at-full-speed-on-the-classic-esp32-ebm_sram0-appsplit_bank",
+        keywords="dual core multicore parallel speedup contention stall slow bank sram sram0 sram1 split_bank memory lx6 iram",
+        drivers=("split_bank", "sram0", "multicore"),
+        chips={"esp32": "L4"},
+        header="baremetal/core/split_bank.h",
+        signatures=("EBM_SRAM0 static u32 filter_core1(u32 first, u32 last) { return filter(first, last); }",),
+        template="dualcore_sram0",
+        example="baremetal/apps/split_bank_main.c",
+        apps=("split_bank", "split_bank_bench", "dualcore_sram0"),
+        performance=(
+            "Four jobs limited by fetching code, two cores against one on an ESP32-D0WD-V3 at 160 MHz: 1.98x to 2.00x with a code bank each, "
+            "1.04x to 1.50x from one shared bank. A frame copy limited by data RAM stays at 1.25x either way",
+        ),
+        quirks=(
+            "Mark only the copy for the second core, not both.",
+            "It does not help where data RAM is the limit. Give each core's data a 32 KiB block of its own: __attribute__((aligned(32768))).",
+            "Room for 96 KiB from 0x40080000. smp_ipc.c uses the memory right above it.",
+            "Constants, variables and stacks stay in data RAM. Functions from other files stay outside, and the build lists them.",
+            "Not measured: 240 MHz, other boards and chip revisions.",
+        ),
+    ),
+    CapabilitySpec(
+        id="pie-dsp",
+        name="FIR filter, window, dot product and squared magnitude: SIMD on the ESP32-S3, the same bits in plain C elsewhere",
+        status="ready_to_call",
+        doc_ref="docs/TOOLKIT_GUIDE.md#9-vector-dsp-kernels-on-the-esp32-s3-dsppie_kernelsh-apppie_dsp_bench",
+        keywords="filter fir low-pass high-pass band-pass lowpass highpass bandpass smooth denoise convolution correlate energy dsp simd pie vector q15 signal process processing continuous",
+        drivers=("pie", "simd", "dsp", "fir", "filter", "vector"),
+        chips={
+            "s3": "L4", "c3": "L4 for the dot product, else L2", "esp32": "L4 for the dot product, else L2",
+            "c5": "L4 for the dot product, else L2", "c6": "L2",
+        },
+        header="baremetal/dsp/pie_kernels.h",
+        sources=("baremetal/dsp/pie_kernels_c99.c", "baremetal/dsp/pie_kernels_s3.S"),
+        signatures=(
+            "void ebm_pie_dsp_enable(void)", "void ebm_pie_fir_q15(const i16 *x, const i16 *h, i16 *y, u32 n_out, u32 n_taps)",
+            "void ebm_pie_window_q15(const i16 *in, const i16 *win, i16 *out, u32 n)",
+            "i64 ebm_pie_dot_i16(const i16 *a, const i16 *b, u32 n)", "void ebm_pie_cmag2_i16(const i16 *iq, u32 *out_mag2, u32 n_pairs)",
+        ),
+        template="pie_stream",
+        example="baremetal/apps/pie_dsp_bench_main.c",
+        apps=("pie_dsp_bench", "rf_sense", "pie_stream"),
+        performance=(
+            "S3 at 240 MHz against plain C at -O2 (not against esp-dsp): dot product 29.4x (0.375 cycles per sample), window 23.8x (0.673), "
+            "64-tap FIR 12.6x (0.917 cycles per tap), squared magnitude 3.6x (2.21)",
+        ),
+        quirks=(
+            "Call ebm_pie_dsp_enable() once on each core that uses them.",
+            "Fast path: buffers aligned to 16 bytes, for the FIR its coefficients h, with 8 to 504 taps. Anything else gives the same result, more slowly.",
+            "x holds n_out + n_taps - 1 samples. In a stream, put the last n_taps - 1 of each block in front of the next.",
+            "An asymmetric filter needs its coefficients in reverse order.",
+        ),
+    ),
+    CapabilitySpec(
+        id="fft",
+        name="FFT with 256 or 1,024 points, Hann window, magnitudes and peak",
+        status="ready_to_call",
+        doc_ref=_PILLARS,
+        keywords="fft fourier spectrum frequency analyzer analyser analysis bins hann pitch vibration dsp simd pie q15",
+        drivers=("fft", "dsp", "pie", "simd", "vector"),
+        chips={
+            "s3": "L4 with vector code", "c3": "L4", "esp32": "L4 for the FFT itself, L2 for magnitudes and peak",
+            "c5": "L4 for the FFT itself, L2 for magnitudes and peak", "c6": "L2",
+        },
+        header="baremetal/dsp/ebm_fft.h",
+        sources=("baremetal/dsp/fft_q15.c", "baremetal/dsp/fft_pie_s3.S"),
+        signatures=(
+            "void ebm_fft_pie_enable(void)", "int ebm_fft_q15_pie(const i16 *in_real, i16 *out_cplx, u32 n, int apply_hann)",
+            "void ebm_fft_mag_q15(const i16 *cplx, u16 *mag_out, u32 n_half)",
+            "u32 ebm_fft_peak_bin(const u16 *mag, u32 start_bin, u32 end_bin, u16 *out_peak)",
+        ),
+        example="baremetal/apps/dsp_rmt_s3_main.c",
+        apps=("dsp_rmt", "rf_sense"),
+        performance=("S3: 256 points in 61.51 us (6.828x plain C), 1,024 points in 252.82 us (7.905x)",),
+        quirks=(
+            "Call ebm_fft_pie_enable() once on each core that uses it. Other chips run plain C with the same bits.",
+            "Vector code needs both buffers aligned to 16 bytes. out_cplx holds 2 x n values.",
+            "The result is divided by n.",
+        ),
+    ),
+    CapabilitySpec(
+        id="capture-stream",
+        name="Samples to the PC over USB without loss, raw or compressed",
+        status="ready_to_call",
+        doc_ref="docs/USB_THROUGHPUT.md#lossless-capture-on-the-esp32-s3",
+        keywords="stream send transfer log logger record continuous samples data results computer pc host usb serial jtag 63 64 bytes packet fast lossless compress ebm1",
+        drivers=("usb", "stream", "ebm1", "capture"),
+        chips={"s3": "L4. Over the second USB controller L3"},
+        header="baremetal/drivers/capture_stream.h",
+        sources=(
+            "baremetal/drivers/capture_stream.c", "baremetal/drivers/usb_packets.c", "baremetal/drivers/usb_packets.h",
+            "baremetal/drivers/crc32c.c", "usb/src/iq_codec_rice.c", "baremetal/dsp/rice_pie_s3.S",
+        ),
+        signatures=(
+            "void ebm_capture_start(ebm_capture_t *c)",
+            "int ebm_capture_send(ebm_capture_t *c, u32 codec, u32 lanes, const i16 *x, u32 n)",
+            "int ebm_capture_finish(ebm_capture_t *c, int ok)", "int ebm_usb_write(const u8 *p, u32 n, int end)",
+        ),
+        template="pie_stream",
+        example="On the PC: host/ebm_stream.py. In the new folder, make record PORT=... saves and checks a capture",
+        apps=("capture_stream", "live_scope", "otg_stream", "pie_stream"),
+        performance=(
+            "Setup A, an S3 straight on a PC with an AMD 500 series controller: 455,000 raw or 819,000 compressed samples per second from memory. "
+            "Setup B, another S3 board behind a USB hub on another PC, with the build before: 306,000 and 650,000. That does not show what a hub costs",
+            "Packets of 63 instead of 64 bytes made an Arduino program on setup A 3.2x as fast with raw samples: 829 KB/s against 259 KB/s",
+        ),
+        quirks=(
+            "Use packets of 63 bytes (EBM_USB_PACKET), not 64: after a full one, the next is too late on setup A. In the C3 and C5 cases that were measured, "
+            "63 bytes cost about the missing byte or nothing. Other PCs and hubs may differ.",
+            "ebm_capture_send() blocks until the port has the block. Fill the next one by DMA or on the other core, as live_scope_main.c does.",
+            "Print nothing between ebm_capture_start() and ebm_capture_finish().",
+            "If the PC stops reading, ebm_capture_send() waits up to 10 s and returns 0. Count what you skip in dropped and samples, and the PC rejects the capture.",
+            "Up to 1,024 signed 16-bit samples per block. Compressed, 512 was faster on setup A and 1,024 on B. ESP32-S3 only: other chips have ebm1-frames.",
+        ),
+    ),
+    CapabilitySpec(
+        id="usb-otg-bulk",
+        name="Faster USB to the PC over the second controller (USB-OTG), only from RAM",
+        status="ready_to_call",
+        doc_ref="docs/USB_THROUGHPUT.md#over-the-other-usb-controller-otg_stream",
+        keywords="usb otg bulk dwc2 native faster throughput stream send samples data computer pc host",
+        drivers=("usb", "otg", "dwc2", "stream"),
+        chips={"s3": "L3, from RAM only"},
+        header="baremetal/drivers/dwc2_otg_s3.h",
+        sources=("baremetal/drivers/dwc2_otg_s3.c",),
+        signatures=("int ebm_otg_open(u32 seconds)", "void ebm_otg_begin(void)", "int ebm_otg_poll(void)", "void ebm_otg_close(void)"),
+        example="baremetal/apps/otg_stream_main.c, with host/otg_capture.py on the PC",
+        apps=("otg_stream",),
+        performance=(
+            "1,024 KB per second from memory, straight on a Linux PC with an AMD 500 series controller: 505,000 raw or 1,831,000 compressed samples per second. "
+            "5 of 5 captures complete",
+        ),
+        quirks=(
+            "RAM images only. It takes the USB pins from the serial port, which was back 0.7 to 0.8 s after a capture, with the chip in its ROM loader. Close every program that has the port open.",
+            "Link it instead of usb_packets.c: ebm_usb_write() and capture_stream.h then send over it.",
+            "Call ebm_otg_poll() at least every 0.5 ms while sending. A link lasts 1 to 60 s.",
+            "The way back by watchdog after a hang has only run with a simulated chip.",
+            "A vendor interface for host/otg_capture.py on Linux, no serial port, and its USB number is only for private tests.",
+        ),
+    ),
+    CapabilitySpec(
+        id="ebm1-frames",
+        name="Samples to the PC in checked EBM1 frames from any chip, and CRC-32C",
+        status="ready_to_call",
+        doc_ref="docs/USB_THROUGHPUT.md#wire-contract",
+        keywords="telemetry frame protocol send log samples computer pc host serial uart checksum crc crc32c ebm1",
+        drivers=("ebm1", "telemetry", "crc", "stream"),
+        chips={"s3": "L4", "c3": "L4", "esp32": "L4", "c5": "L2", "c6": "L2", "p4": "L2"},
+        header="baremetal/drivers/ebm_telemetry.h",
+        sources=("baremetal/drivers/ebm_telemetry.c",),
+        signatures=(
+            "void ebm_stream_init(ebm_stream_out_t *st, ebm_byte_sink_t sink, void *ctx)",
+            "int ebm_stream_emit_i16(ebm_stream_out_t *st, const i16 *samples, u32 sample_count)",
+            "int ebm_stream_close(ebm_stream_out_t *st, int finalized_ok)", "void ebm_serial_sink(void *ctx, u8 byte)",
+            "u32 ebm_crc32c_update(u32 crc, const u8 *buf, u32 len)",
+        ),
+        example="On the PC: host/ebm_stream.py",
+        apps=("sec_bus", "dac_audio", "mcp_rpc", "audio_i2c", "gfx_bench", "toolkit_stress"),
+        performance=("S3 straight on a PC with an AMD 500 series controller: 98,000 raw samples per second this way, 455,000 with capture-stream",),
+        quirks=(
+            "1 to 512 samples per frame. Print nothing between the first frame and ebm_stream_close().",
+            "ebm_serial_sink() goes through put(): a byte that nobody reads for 0.2 s is lost. The PC finds the wrong checksum, the chip does not notice.",
+            "Classic ESP32: its serial port at 115,200 baud carries at most 11,520 bytes per second.",
+            "ebm_crc32c() in baremetal/drivers/crc32c.h is a faster CRC-32C with 4 KiB of tables. Call ebm_crc32c_init() before it.",
+        ),
+    ),
+    CapabilitySpec(
+        id="timestamp-clock",
+        name="Clocks for timestamps, at 16 MHz and 40 MHz, that do not start over as cycles() does",
+        status="ready_to_call",
+        doc_ref="docs/BENCH_RESULTS.md#comparing-clocks-rx_timing-l3-and-l4",
+        keywords="timestamp clock timer microsecond uptime systimer timg0 64-bit wrap drift crystal ppm measure interval",
+        drivers=("timer", "systimer", "clock"),
+        chips={"s3": "L4", "c3": "L4", "c5": "L4", "c6": "L2"},
+        header="baremetal/radio/rx_timing.h",
+        sources=("baremetal/radio/rx_timing.c",),
+        signatures=(
+            "int ebm_rx_timing_hw_init(void)", "int ebm_rx_timing_read_systimer52(u64 *out_ticks)",
+            "int ebm_rx_timing_read_timg0_54(u64 *out_ticks)",
+        ),
+        example="baremetal/apps/rx_timing_main.c",
+        apps=("rx_timing",),
+        quirks=(
+            _TG0,
+            "64-bit division does not link. Shift instead: 16 ticks of the 16 MHz clock are 1 us.",
+            "It uses no radio. The functions for Wi-Fi beacons only work on data that you hand to them.",
+        ),
+    ),
+    CapabilitySpec(
+        id="crypto",
+        name="AES-256, SHA-256 and random numbers in hardware",
+        status="ready_to_call",
+        doc_ref=_PILLARS,
+        keywords="crypto encryption encrypt decrypt aes ctr ecb sha sha256 hash hmac random rng trng entropy security",
+        drivers=("crypto", "aes", "sha", "rng", "trng"),
+        chips={"s3": "L4", "c3": "L4"},
+        header="baremetal/drivers/crypto_hw.h",
+        sources=("baremetal/drivers/crypto_hw.c", "baremetal/drivers/ebm_telemetry.c"),
+        signatures=(
+            "void ebm_aes_hw_enable(void)", "int ebm_aes256_hw_ctr_blocks(const u8 key[32], u8 ctr[16], const u8 *in, u8 *out, u32 n_blocks)",
+            "void ebm_sha_hw_enable(void)", "int ebm_sha256_hw_oneshot(const u8 *data, u32 len, u8 out[32])",
+            "int ebm_rng_hw_sample(u32 *out_words, u32 n_words, ebm_rng_stats_t *st)",
+        ),
+        example="baremetal/apps/sec_bus_main.c",
+        apps=("sec_bus", "toolkit_stress"),
+        performance=("AES-256-CTR: 12.887 MB/s on the S3, 10.880 on the C3. SHA-256: 38.334 MB/s on the S3, 19.93 on the C3 from flash",),
+        quirks=(
+            "ebm_rng_hw_sample() takes over the ADC and resets it afterwards: not during a measurement.",
+            "The random numbers are not certified for anything.",
+        ),
+    ),
+    CapabilitySpec(
+        id="rsa",
+        name="RSA in hardware: modular exponentiation with up to 2,048 bits",
+        status="ready_to_call",
+        doc_ref=_ACCEL,
+        keywords="rsa bignum mpi modexp montgomery public key signature verify crypto security",
+        drivers=("rsa", "mpi", "crypto"),
+        chips={"s3": "L4", "c3": "L4", "esp32": "L4"},
+        header="baremetal/drivers/rsa_mpi_hw.h",
+        sources=("baremetal/drivers/rsa_mpi_hw.c", "baremetal/drivers/ebm_telemetry.c"),
+        signatures=(
+            "void ebm_rsa_hw_enable(void)",
+            "int ebm_rsa_hw_modexp(u32 *z, const u32 *x, const u32 *y, const u32 *m, const u32 *r2, u32 m_prime, u32 n_words)",
+            "u32 ebm_rsa_calc_m_prime(u32 m0)", "void ebm_rsa_calc_r2_mod_m(u32 *r2, const u32 *m, u32 n_words)",
+        ),
+        example="baremetal/apps/accel_suite_main.c",
+        apps=("accel_suite",),
+        performance=("2,048 bits: 162.9 ms on S3 and C3, 114.9 ms on the classic ESP32. In plain C 1,402 ms (S3), 3,287 ms (C3) and 2,816 ms",),
+        quirks=(
+            "Keep R^2 with the key: computing it for a single operation can cost more than the hardware saves.",
+            "Classic ESP32 with the exponent 65537: plain C is faster, 20.5 ms against 114.9 ms.",
+        ),
+    ),
+    CapabilitySpec(
+        id="opi-psram",
+        name="8 MiB of octal PSRAM on an ESP32-S3R8",
+        status="ready_to_call",
+        doc_ref="baremetal/OPI.md",
+        keywords="psram spiram external memory octal opi ram large buffer framebuffer cache aps6408l handoff mr8 heap",
+        drivers=("psram", "opi"),
+        chips={"s3": "L4, on one board"},
+        header="baremetal/drivers/opi_psram.h",
+        sources=("baremetal/drivers/opi_psram.c",),
+        signatures=(
+            "int ebm_opi_map_80mhz(u32 *out_init_mr4589)", "int ebm_opi_dcache_sync(u32 addr, u32 len, u32 cmd)",
+            "int ebm_opi_safe_handoff(u32 *out_final_mr0123, u32 *out_final_mr4589)",
+        ),
+        example="baremetal/apps/toolkit_stress_main.c",
+        apps=("toolkit_stress", "edma40_zero_discard", "sci_instrument"),
+        performance=(
+            "Full frames without a display, by way of 16-row strips in internal RAM and with cache writeback: 73.95 per second at 320 x 480, 69.66 at 368 x 448",
+        ),
+        quirks=(
+            "Call ebm_opi_safe_handoff() before you stop: it sets MR8[2:0]=5 again. If the program is cut off earlier, other firmware can fail until the power has been off.",
+            "ebm_opi_map_80mhz() puts it at 0x3C800000 and overwrites 256 KiB of it as a test.",
+            "With DMA, write the cache back before it reads (cmd 2) and invalidate it after it wrote (cmd 1): ebm_opi_dcache_sync().",
+            "GPIO26 and GPIO33 to GPIO37 belong to it. An ESP32-S3R2 has 2 MiB of another kind: quad-psram.",
+        ),
+    ),
+    CapabilitySpec(
+        id="sx1262-rx",
+        name="SX1262 receiver of the Heltec WiFi LoRa 32 V4.3: frequency, signal strength, listening for LoRa",
+        status="ready_to_call",
+        doc_ref="docs/RF_EVIDENCE.md#sx1262",
+        keywords="lora sx1262 radio receiver rx rssi heltec 868 915 433 mhz subghz sweep spectrum gfsk semtech antenna",
+        drivers=("sx1262", "lora", "radio"),
+        chips={"s3": "L4 for the driver. Radio tier 2: no outside signal received or decoded yet"},
+        header="baremetal/drivers/sx1262_rx.h",
+        sources=("baremetal/drivers/sx1262_rx.c",),
+        signatures=(
+            "void ebm_sx1262_default_heltec_v43_pins(ebm_sx1262_pins_t *pins)",
+            "int ebm_sx1262_init_bus(ebm_sx1262_t *dev, const ebm_sx1262_pins_t *pins, u32 spi_hz)",
+            "void ebm_sx1262_set_fem_rx(ebm_sx1262_t *dev, int lna_on)", "int ebm_sx1262_set_rf_freq(ebm_sx1262_t *dev, u32 freq_hz)",
+            "int ebm_sx1262_get_rssi_inst(ebm_sx1262_t *dev, u8 *rssi_raw)",
+        ),
+        example="baremetal/apps/sx1262_rx_main.c",
+        apps=("sx1262_rx",),
+        performance=("Locked at every point tried from 37.0 to 1430.0 MHz. Locking is not receiving",),
+        quirks=(
+            "The board's own firmware transmits LoRa near 868 MHz by itself as soon as it starts, about every 7 s for at least 45 s. That band is licensed in the US. "
+            "Unless you may transmit there, never let it start: keep APP=heltec_park in flash.",
+            "Receive only: the driver refuses transmit commands. Keep GPIO5 and GPIO46 low.",
+            _SPI_DMA,
+        ),
+    ),
+    CapabilitySpec(
+        id="c5-radio",
+        name="Receive-only radio of the ESP32-C5: raw I/Q at 2.4 and 5 GHz, only from RAM",
+        status="ready_to_call",
+        doc_ref="docs/C5_RADIO.md",
+        keywords="radio sdr receiver iq 2.4ghz 5ghz ghz tune pll spectrum waterfall rtl_tcp wifi bluetooth lte antenna libphy",
+        drivers=("radio", "sdr", "rf"),
+        chips={"c5": "L3, from RAM only"},
+        header="baremetal/c5/rf_rx.h",
+        sources=("baremetal/c5/rf_rx.c", "baremetal/c5/rf_math.c", "baremetal/c5/stream.c"),
+        signatures=(
+            "int c5_rf_rx_init(void)",
+            "int c5_rfpll_tune_rx(u32 freq_mhz, u8 band_5g, i8 tm7_override, u32 sdm_override, c5_rfpll_point_t *out)",
+            "int c5_rx_set_lna_vga(u8 band_5g, u32 freq_mhz, int lna_on, u32 lna_mix, u32 vga_therm)",
+            "int c5_rx_iq_window(u32 n_samples, int fast_rearm, i32 *out_sum_i, i32 *out_sum_q, u32 *out_p_sum, u32 *out_int_cyc)",
+            "int c5_rx_tx_is_clean(void)", "void c5_rf_rx_deinit(void)",
+        ),
+        example="baremetal/apps/live_sdr_c5_main.c, with host/sdr_bridge.py or web/sdr.html on the PC",
+        apps=("live_sdr", "rf_rx", "c5_iq_probe"),
+        performance=("live_sdr: 250,000 samples per second with 8 bits each for I and Q, 480,000 with 4 or 1,920,000 with 1. No frame lost in 20 streams of one session",),
+        quirks=(
+            "The PLL tunes 2096 to 2826 and 4730 to 6364 MHz. Tuning is not receiving: outside signals were confirmed at 17 frequencies from 2120 to 2600.55 MHz "
+            "and at 5220 and 5745 MHz. Elsewhere none was shown in the setups that were tried.",
+            "RAM images only: a reset ends the reception, and the board's own firmware is back.",
+            "Under Apache-2.0 only. Its register sequence was worked out by analysing Espressif's libphy.a, which is under Apache-2.0. The library is not linked and not needed.",
+            "Receive only: it refuses the transmitter's power, clock and analog blocks. That is a check inside the chip, not a measurement of its spectrum.",
+            "Check the return value of c5_rfpll_tune_rx(), and tune 30 kHz or more beside a signal. Then set the gain. For the highest one, the programs here call "
+            "c5_rx_set_lna_vga(band_5g, freq_mhz, 1, band_5g ? 487u : 63u, 0x7Fu).",
+            "At 2.4 GHz, humps about every 20 kHz around the middle come and go. They are no radio signal. Their source has not been isolated.",
+        ),
+    ),
+    CapabilitySpec(
+        id="sdr-decimator",
+        name="Decimation filter for I/Q samples: from 8 or 16 million per second to 100,000 to 500,000",
+        status="ready_to_call",
+        doc_ref="docs/TOOLKIT_GUIDE.md#10-software-radio-dspsdr_decimh-appsdr_dsp_bench",
+        keywords="sdr decimate downsample resample cic halfband baseband iq radio filter simd pie rtl_tcp harmonic",
+        drivers=("sdr", "dsp", "pie", "simd"),
+        chips={"s3": "L4 with vector code", "c3": "L4", "c5": "L4", "c6": "L2"},
+        header="baremetal/dsp/sdr_decim.h",
+        sources=("baremetal/dsp/sdr_decim.c", "baremetal/dsp/sdr_decim_s3.S", "baremetal/dsp/harmonic_sdr.h"),
+        signatures=(
+            "int ebm_sdr_decim_init(ebm_sdr_decim_t *d, u32 fs_in, u32 fs_out, u32 fmt, u32 gain)",
+            "u32 ebm_pie_sdr_decim(ebm_sdr_decim_t *d, const u8 *in, u32 n, i16 *out)",
+        ),
+        example="baremetal/apps/sdr_dsp_bench_main.c",
+        apps=("sdr_dsp_bench",),
+        performance=(
+            "Highest rate without a loss, with computed samples and USB: 400,000 per second on the S3, 250,000 on the C5, 100,000 on the C3 and only from 8 million",
+            "S3, from 16 million to 250,000 samples per second: 4.7 cycles per input sample with vector code, 13.9 in plain C",
+        ),
+        quirks=(
+            "No receiver feeds it yet: c5-radio has filters of its own.",
+            "On the S3 call ebm_pie_dsp_enable() first. The input is fast if it is aligned to 16 bytes and a multiple of 16 samples.",
+            "out needs room for n * fs_out / fs_in + EBM_SDR_BURST samples, I and Q each.",
+            "harmonic_sdr.h only plans reception through harmonics of a mixer. On the C5 nothing from outside came in through one.",
+        ),
+    ),
+    CapabilitySpec(
+        id="rf-sense",
+        name="Motion and breathing in one changing signal, such as the output of a radar module",
+        status="ready_to_call",
+        doc_ref="docs/TOOLKIT_GUIDE.md#11-motion-and-breathing-dsprf_senseh-apprf_sense",
+        keywords="motion presence breathing respiration occupancy radar csi human detect activity",
+        drivers=("rf_sense", "radar", "csi"),
+        chips={
+            "s3": "L4, with computed signals", "c3": "L4, with computed signals", "esp32": "L4, with computed signals",
+            "c5": "L4, with computed signals", "c6": "L2",
+        },
+        header="baremetal/dsp/rf_sense.h",
+        sources=(
+            "baremetal/dsp/rf_sense.c", "baremetal/dsp/fft_q15.c", "baremetal/dsp/fft_pie_s3.S", "baremetal/dsp/pie_kernels_c99.c",
+            "baremetal/dsp/pie_kernels_s3.S",
+        ),
+        signatures=(
+            "int rf_sense_init(rf_sense_t *s, u32 kind, u32 n_sub, u32 rate_hz)",
+            "int rf_sense_push_scalar(rf_sense_t *s, i32 value, u32 dt_us)", "int rf_sense_push_csi_i8(rf_sense_t *s, const i8 *iq, u32 dt_us)",
+            "u32 rf_sense_line(const rf_sense_t *s, const char *source, char *out)",
+        ),
+        example="baremetal/apps/rf_sense_main.c",
+        apps=("rf_sense",),
+        performance=("A frame of 64 subcarriers takes 97 us on the S3, 144 us on the C5, 240 us on the classic ESP32, 270 to 279 us on the C3, on average",),
+        quirks=(
+            "Nobody has tried it in a real room. Not for medical or safety use.",
+            "It receives nothing itself: feed it an ADC reading or an RSSI. These images have no Wi-Fi. For a radar with I and Q there is rf_sense_push_iq(), L2.",
+            "Nothing may move in the first 3 s. A breathing rate needs 38 s without motion.",
+        ),
+    ),
+    # ---- Only inside a demo or a self-test ----
+    CapabilitySpec(
+        id="adc",
+        name="Read an analog pin with the ADC: a knob, a joystick, a sensor or a battery",
+        status="demo_only",
+        doc_ref=_DEMO,
+        keywords="adc analog analogue read knob potentiometer pot joystick slider sensor voltage light microphone measure sample sampling continuous oscilloscope scope",
+        drivers=("adc", "sar_adc", "analog"),
+        chips={"s3": "Demos L4: single readings, and without gaps", "c3": "Demos L4: single readings", "esp32": "Demos L4: single readings"},
+        sources=(
+            "baremetal/apps/rf_sense_main.c", "baremetal/apps/live_scope_main.c", "baremetal/apps/mcp_rpc_main.c",
+            "baremetal/drivers/sar_adc_dma.c", "baremetal/drivers/adc_rate.h", "baremetal/core/adc.c",
+        ),
+        signatures=("u32 adc_start_value(void)",),
+        example="Single readings: adc_open() and adc_read() in baremetal/apps/rf_sense_main.c. Without gaps on the S3: adc_start() in baremetal/apps/live_scope_main.c. "
+        "For a first look without a program of your own, run esp_adc or esp_scope",
+        apps=("live_scope", "rf_sense", "mcp_rpc", "dsp_rmt"),
+        missing="Functions to call. In these demos pin and range are fixed, so copy their code into your program.",
+        performance=(
+            "S3, one pin without gaps (live_scope): 83,333 samples per second, none of 49,999,360 lost in 10 minutes with the build before the current one",
+        ),
+        quirks=(
+            "At most 83,333 samples per second (EBM_ADC_MAX_HZ). Above that, S3 and C3 can give samples twice or leave some out, and report no error.",
+            "Call adc_start_value() first on S3 and C3. Without it, 0 V reads about 1,960 on an S3 and 1,680 on a C3. Readings are raw codes up to 4,095, not volts.",
+            "live_scope_main.c, mcp_rpc_main.c and sar_adc_dma.c reset the whole GDMA when a capture starts, which also stops a display or I2S sound. "
+            "toolkit_stress_main.c runs the ADC on GDMA channel 2 beside both.",
+            "ebm_rng_hw_sample() takes the ADC away.",
+            "Never more than 3.3 V on a pin. An S3 measures up to 3.1 V.",
+        ),
+    ),
+    CapabilitySpec(
+        id="pwm",
+        name="PWM: dim a light, drive a servo or a motor",
+        status="demo_only",
+        doc_ref=_DEMO,
+        keywords="pwm ledc dim dimmer dimming brightness servo motor fan h-bridge mcpwm duty frequency robot buzzer esc stepper",
+        drivers=("pwm", "ledc", "mcpwm", "servo", "motor"),
+        chips={"s3": "Demos L4: LEDC and MCPWM", "c3": "Demo L4: LEDC", "esp32": "Demo L4: LEDC"},
+        sources=(
+            "baremetal/apps/mcp_rpc_main.c", "baremetal/drivers/mcp_rpc_core.h", "baremetal/drivers/mcp_rpc_core.c",
+            "baremetal/drivers/mcpwm_hw.h", "baremetal/drivers/mcpwm_hw.c",
+        ),
+        signatures=("int ebm_mcp_calc_pwm(u32 src_hz, u32 freq_hz, u32 duty_pct, ebm_pwm_plan_t *out)",),
+        example="The LEDC part of baremetal/apps/mcp_rpc_main.c. To try a pin without a program of your own, run esp_pwm",
+        apps=("mcp_rpc", "dsp_rmt"),
+        missing="Functions to call. ebm_mcp_calc_pwm() only does the arithmetic, and mcpwm_hw.h only offers its self-test.",
+        performance=(
+            "esp_pwm on S3, C3 and classic ESP32: 10 kHz gives 20 edges in 2 ms at the pin",
+            "MCPWM self-test on the S3, looped back inside the chip: 50 Hz servo pulses, and a 20 kHz H-bridge with 1.0 us dead time and no overlap",
+        ),
+        quirks=(
+            "The LEDC code takes 100 Hz to 10 MHz. So the 50 Hz of a servo only exist in the MCPWM self-test (S3).",
+        ),
+    ),
+    CapabilitySpec(
+        id="spi-display",
+        name="Ordinary SPI and QSPI displays: ST7789, ILI9341, ST77922",
+        status="demo_only",
+        doc_ref=_DEMO,
+        keywords="spi qspi display screen lcd tft panel st7789 ili9341 st77922 es3c35p drive",
+        drivers=("display", "spi", "lcd", "tft", "screen"),
+        chips={"s3": "L2, none connected yet", "c3": "L2, none connected yet"},
+        header="baremetal/drivers/qspi_display.h",
+        sources=("baremetal/drivers/qspi_display.c", "baremetal/drivers/spi_display.c"),
+        signatures=(
+            "void ebm_panel_preset_st7789(ebm_panel_t *p, u32 cs, u32 sck, u32 mosi, i32 dc, i32 rst)",
+            "void ebm_panel_preset_ili9341(ebm_panel_t *p, u32 cs, u32 sck, u32 mosi, i32 dc, i32 rst)",
+            "int ebm_panel_init(const ebm_panel_t *p)",
+        ),
+        example="templates/gfx_display/main.c, with SPI_DISPLAY set to 1 and your pins",
+        missing="A first try. The settings are there to call, but nobody has connected one yet. Expect to adjust offsets and colours.",
+        quirks=(_SPI_DMA, "The driver can only send, so it cannot ask a display what it is."),
+    ),
+    CapabilitySpec(
+        id="rmt-led-ir",
+        name="LED strips (WS2812B) and infrared (NEC) with RMT",
+        status="demo_only",
+        doc_ref=_DEMO,
+        keywords="rmt ws2812 ws2812b neopixel led strip rgb addressable infrared ir nec remote pulse",
+        drivers=("rmt", "ws2812", "neopixel", "ir"),
+        chips={"s3": "Self-test L4, looped back inside the chip", "c3": "Self-test L4, looped back inside the chip"},
+        header="baremetal/drivers/rmt_hw.h",
+        sources=("baremetal/drivers/rmt_hw.c",),
+        signatures=(
+            "u32 ebm_rmt_ws2812_encode(u32 rgb24, u32 t0h, u32 t0l, u32 t1h, u32 t1l, u32 *out_syms, u32 max_syms)",
+            "u32 ebm_rmt_nec_encode(u32 payload, u32 *out_syms, u32 max_syms)",
+        ),
+        example="baremetal/apps/dsp_rmt_s3_main.c and baremetal/apps/rmt_c3_main.c",
+        apps=("dsp_rmt", "toolkit_stress"),
+        missing="Sending alone. ebm_rmt_loopback_xfer() also receives on the same pin, and its 47 pulses are enough for one LED only.",
+    ),
+    CapabilitySpec(
+        id="pulse-counter",
+        name="Rotary encoders and pulse counting with PCNT",
+        status="demo_only",
+        doc_ref=_DEMO,
+        keywords="pcnt encoder rotary quadrature pulse counter count frequency tachometer rpm flow odometer glitch",
+        drivers=("pcnt", "encoder", "counter"),
+        chips={"s3": "Self-test L4, looped back inside the chip", "esp32": "Self-test L4, looped back inside the chip"},
+        header="baremetal/drivers/pcnt_hw.h",
+        sources=("baremetal/drivers/pcnt_hw.c", "baremetal/sci/freq_cnt.c"),
+        example="baremetal/apps/accel_suite_main.c",
+        apps=("accel_suite",),
+        missing="Everything but the self-test ebm_pcnt_run_suite(). Its register code is a start.",
+        performance=("4x quadrature counts 400, 0, -400 and 0. The 5 us filter removes 100 of 100 short pulses. That says nothing about cables or encoders",),
+    ),
+    CapabilitySpec(
+        id="spi-uart",
+        name="SPI chips such as SD cards, and a second serial port, such as for MIDI or GPS",
+        status="demo_only",
+        doc_ref=_DEMO,
+        keywords="spi sd card sdcard microsd flash chip sensor uart serial1 rs485 midi gps modem full duplex",
+        drivers=("spi", "uart", "sd"),
+        chips={"s3": "Self-test L4, looped back inside the chip", "c3": "Self-test L4, looped back inside the chip"},
+        header="baremetal/drivers/spi_uart_loop.h",
+        sources=("baremetal/drivers/spi_uart_loop.c",),
+        example="baremetal/apps/sec_bus_main.c",
+        apps=("sec_bus",),
+        missing="Everything but the self-tests ebm_spi_loop_run_suite() and ebm_uart_loop_run_suite(), and a file system. The display driver can only send.",
+        performance=("Self-tests: SPI at 10, 20 and 40 MHz in both directions, UART1 at up to 2 Mbps",),
+        quirks=(_SPI_DMA,),
+    ),
+    CapabilitySpec(
+        id="can-bus",
+        name="CAN bus with TWAI",
+        status="demo_only",
+        doc_ref=_DEMO,
+        keywords="canbus twai automotive obd vehicle car j1939 transceiver frame message",
+        drivers=("twai", "can", "canbus"),
+        chips={"s3": "Self-test L4, without a transceiver", "c3": "Self-test L4, without a transceiver"},
+        header="baremetal/drivers/twai_hw.h",
+        sources=("baremetal/drivers/twai_hw.c",),
+        example="baremetal/apps/sec_bus_main.c",
+        apps=("sec_bus", "toolkit_stress"),
+        missing="Everything but the self-test ebm_twai_run_suite(), in which the chip receives its own frames at 500 kbps and 1 Mbps.",
+    ),
+    CapabilitySpec(
+        id="timer-callback",
+        name="A timer or a pin that calls your function (interrupts)",
+        status="demo_only",
+        doc_ref="baremetal/IRQ.md",
+        keywords="interrupt irq isr timer callback periodic tick alarm attachinterrupt handler event exti",
+        drivers=("timer", "irq", "interrupt"),
+        chips={"s3": "L4, counting only", "c3": "L4, counting only", "esp32": "L4, counting only", "c6": "L2, counting only", "p4": "L2, counting only"},
+        header="baremetal/core/ebm.h",
+        sources=("baremetal/core/irq.c", "baremetal/core/vectors.S"),
+        signatures=("void irq_start(u32)", "u32 irq_count(void)", "void irq_stop(void)"),
+        example="irq_start(1000), then watch irq_count() in your main loop: it counts milliseconds",
+        apps=("instrument", "starter", "accel_suite"),
+        missing="A way to name your function: the handler is written in assembly and only counts. There are no pin interrupts.",
+        quirks=("Timer TG0/T0 also makes the sound of dac-audio and the 40 MHz clock of timestamp-clock: use only one of them.",),
+    ),
+    CapabilitySpec(
+        id="i2c-chips",
+        name="OLED, weather, current and motion sensors, sound, battery and clock chips on I2C: found, but not used",
+        status="demo_only",
+        doc_ref=_DEMO,
+        keywords="ssd1306 oled bme280 temperature humidity pressure ina219 current mpu6050 imu accelerometer gyro qmi8658 es8311 codec speaker axp2101 pcf85063 rtc clock sensor",
+        drivers=("ssd1306", "bme280", "ina219", "mpu6050", "qmi8658", "es8311", "axp2101", "pcf85063", "imu", "oled", "i2c"),
+        chips={
+            "s3": "L4 in the build before the current one: the chips of the Waveshare board answer",
+            "c3": "L4, with an empty bus", "esp32": "L4, with an empty bus",
+        },
+        header="baremetal/drivers/i2c_devices.h",
+        sources=("baremetal/drivers/i2c_devices.c", "baremetal/drivers/i2c_master.c"),
+        signatures=("void ebm_i2c_probe_inventory(ebm_i2c_inventory_t *inv)", "ebm_i2c_err_t ebm_ina219_read_bus_mv(u8 addr7, u16 *bus_mv)"),
+        example="baremetal/apps/game_demo_s3_main.c reads the IDs of the chips on the Waveshare board",
+        apps=("gfx_amoled18", "gfx_bench", "audio_i2c", "dac_audio"),
+        missing="Drawing, measuring and the set-up of the chips. Write it on top of i2c-master. No SSD1306, BME280, INA219 or MPU6050 has been connected yet.",
+        quirks=("The Waveshare board's own speaker stays silent until something sets up its ES8311.",),
+    ),
+    CapabilitySpec(
+        id="quad-psram",
+        name="The 2 MiB of quad PSRAM in an ESP32-S3R2",
+        status="demo_only",
+        doc_ref=_DEMO,
+        keywords="psram spiram external memory quad ram s3r2 heltec",
+        drivers=("psram", "quad"),
+        chips={"s3": "Self-test L4, on one Heltec V4.3"},
+        header="baremetal/drivers/quad_psram.h",
+        sources=("baremetal/drivers/quad_psram.c",),
+        example="baremetal/apps/sx1262_rx_main.c",
+        apps=("sx1262_rx",),
+        missing="Everything but the self-test ebm_quad_psram_test(), which overwrites all of it and takes it away again.",
+        performance=("Full pattern test without a bad word: 3.97 MB/s write and 3.66 MB/s read",),
+    ),
+    CapabilitySpec(
+        id="capture-40mhz",
+        name="Record eight pins at 40 MHz by DMA, as a logic analyzer does",
+        status="demo_only",
+        doc_ref="docs/BENCH_RESULTS.md#zero-programmed-discard-40-mhz-x-8-xip--hybrid-sram-opi-psram-gdma-edma40_zero_discard-l3--l4",
+        keywords="logic analyzer analyser parallel capture 40mhz lcd_cam gdma edma digital signals sample fast",
+        drivers=("lcd_cam", "gdma", "logic", "edma"),
+        chips={"s3": "Demo L4, with signals from inside the chip"},
+        sources=("baremetal/apps/edma40_zero_discard_main.c", "baremetal/sci/zero_discard_audit.c", "baremetal/sci/edma40.c", "baremetal/sci/la_rle.c"),
+        example="baremetal/apps/edma40_zero_discard_main.c. web/logic.html shows recordings",
+        apps=("edma40_zero_discard", "sci_instrument"),
+        missing="Functions to call. So far it records the chip's own test signals, and no external pin has been tested.",
+        performance=("Internal RAM into PSRAM at 39.9883 to 39.9998 MB/s: in 82 of 82 captures every pulse after the first edge of each lane was right",),
+        quirks=(
+            "Overwrites all 8 MiB of octal PSRAM. See opi-psram for the handoff at the end.",
+            "Nothing is thrown away at the start (disc=0). That does not align the first sample with a trigger.",
+        ),
+    ),
+    CapabilitySpec(
+        id="core-interrupts",
+        name="Interrupts and atomic counters between the two cores",
+        status="demo_only",
+        doc_ref=_DEMO,
+        keywords="ipc inter-processor interrupt atomic compare swap cas mutex lock semaphore dual core smp s32c1i",
+        drivers=("smp_ipc", "ipc", "multicore"),
+        chips={"s3": "Self-test L4", "esp32": "Self-test L4"},
+        header="baremetal/drivers/smp_ipc.h",
+        sources=("baremetal/drivers/smp_ipc.c", "baremetal/drivers/smp_ipc_asm.S"),
+        example="baremetal/apps/accel_suite_main.c",
+        apps=("accel_suite",),
+        missing="Everything but the self-test ebm_smp_run_suite(). The queues of dual-core are ready and need no interrupts.",
+        performance=("To the other core and back: median 0.467 to 0.475 us on the S3, 0.894 us on the classic ESP32",),
+        quirks=("Classic ESP32: it copies a routine to 0x40098000, right above the room for EBM_SRAM0.",),
+    ),
+    CapabilitySpec(
+        id="rtc-memory",
+        name="Data that survives a reset, in RTC memory",
+        status="demo_only",
+        doc_ref=_DEMO,
+        keywords="rtc fast memory persist persistent keep survive reset reboot warm retain boot counter",
+        drivers=("rtc",),
+        chips={"s3": "Self-test L4, across a software reset", "c3": "Self-test L4, across a software reset"},
+        header="baremetal/drivers/rtc_persist.h",
+        sources=("baremetal/drivers/rtc_persist.c", "baremetal/drivers/ebm_telemetry.c"),
+        signatures=("void ebm_rtc_persist_seal(ebm_rtc_persist_t *rec)", "int ebm_rtc_persist_verify(const ebm_rtc_persist_t *rec)"),
+        example="baremetal/apps/sec_bus_main.c",
+        apps=("sec_bus",),
+        missing="Everything but the checksum and the self-test ebm_rtc_run_suite(). It is lost without power, so it does not replace saving to flash.",
+    ),
+    # ---- Not there at all ----
+    CapabilitySpec(
+        id="flash-storage",
+        name="Saving to flash: settings, high scores, files",
+        status="not_implemented",
+        doc_ref=_ABSENT,
+        keywords="save store write storage persist persistent nvs eeprom preferences littlefs spiffs fat filesystem flash score highscore",
+        drivers=("flash", "storage", "nvs", "filesystem", "eeprom"),
+        missing="Nothing in here writes to flash, and there are no files. Send the data to the PC (capture-stream, ebm1-frames), or take ESP-IDF or Arduino. "
+        "rtc-memory survives a reset, but not a power cut, and is only a self-test.",
+    ),
+    CapabilitySpec(
+        id="sleep",
+        name="Sleep and saving power",
+        status="not_implemented",
+        doc_ref=_ABSENT,
+        keywords="sleep sleeping deep light deepsleep power lowpower saving consumption current wakeup wake ulp battery life standby",
+        drivers=("sleep", "power", "ulp", "pm"),
+        missing="The CPU always runs at full speed, and there is no sleep of any kind. For a device that has to last on a battery, take ESP-IDF or Arduino.",
+    ),
+    CapabilitySpec(
+        id="battery-gauge",
+        name="Battery level and charging",
+        status="not_implemented",
+        doc_ref="docs/DEVELOPER_CAPABILITIES.md#what-you-can-build-on-today",
+        keywords="battery batteries gauge level charge charger charging lipo axp2101 pmu portable handheld percent fuel",
+        drivers=("battery", "pmu", "charger"),
+        missing="Nothing tells you how full a battery is. Of the AXP2101 on the Waveshare board only the ID has been read. The C5 bring-up reads a raw value "
+        "on a XIAO ESP32-C5 (c5_xiao_bat_probe()), not volts. A divider on an analog pin needs adc, which is demo_only.",
+    ),
+    CapabilitySpec(
+        id="wireless-stacks",
+        name="Wi-Fi, Bluetooth and other radio stacks",
+        status="not_implemented",
+        doc_ref=_ABSENT,
+        keywords="wifi wi-fi bluetooth ble esp-now espnow zigbee thread matter network internet http mqtt tcp web server ota wireless transmit",
+        drivers=("radio", "wifi", "bluetooth", "ble", "zigbee", "espnow"),
+        missing="There is no stack, and nothing in here transmits. Take ESP-IDF or Arduino for those, as examples/csi_streamer and examples/rx_beacon_timer do. "
+        "c5-radio and sx1262-rx only receive.",
+    ),
+    CapabilitySpec(
+        id="usb-devices",
+        name="USB gamepad, keyboard, MIDI, sound or drive",
+        status="not_implemented",
+        doc_ref=_ABSENT,
+        keywords="usb hid gamepad controller keyboard mouse midi uac msc mass storage tinyusb class device cdc",
+        drivers=("usb", "hid", "midi", "tinyusb", "msc", "uac"),
+        missing="No standard USB device. usb-otg-bulk only has a vendor interface for captures, and USB Serial/JTAG is always a serial port.",
+    ),
+    CapabilitySpec(
+        id="audio-input-effects",
+        name="Sound input, effects, recorded sounds, more than four voices",
+        status="not_implemented",
+        doc_ref=_ABSENT,
+        keywords="microphone mic record voice pdm i2s input effect reverb delay echo distortion wav mp3 sample player",
+        drivers=("audio", "sound", "microphone", "mic", "pdm", "effects"),
+        missing="Sound only goes out, from four computed voices. An effect of your own can work on the samples of ebm_synth_render_i16() before you play them.",
+    ),
+    CapabilitySpec(
+        id="asset-tools",
+        name="Pictures and sounds from files: PNG or WAV to a C array, or read from flash",
+        status="not_implemented",
+        doc_ref=_ABSENT,
+        keywords="png bmp jpeg gif wav asset convert converter image2c bitmap spritesheet resource embed load",
+        drivers=("png", "jpeg", "assets"),
+        missing="Nothing turns a PNG or WAV file into a C array, and no function reads them from flash. Keep them small: they share the memory of your program.",
+    ),
+    CapabilitySpec(
+        id="c-library",
+        name="C library, float and operating system: printf, malloc, memcpy, tasks",
+        status="not_implemented",
+        doc_ref="docs/DEVELOPER_CAPABILITIES.md#limits-of-every-program",
+        keywords="libc newlib libgcc stdlib stdio printf sprintf malloc free heap memcpy memset strlen math sin sqrt float double rtos freertos task thread undefined reference link error",
+        drivers=("libc", "rtos", "freertos"),
+        missing="No standard library, no libgcc and no RTOS. So no printf, malloc or memcpy, and these do not link: 64-bit division, dividing a float, any double, "
+        "on the C3 any float, and on some chips copying or clearing a large struct. Use text(), number(), integers and loops.",
+    ),
+)
+
+CHIP_PROFILES: dict[str, ChipProfile] = {
+    "s3": ChipProfile(
+        name="ESP32-S3",
+        cpu="Xtensa LX7, two cores, 240 MHz, 128-bit vector unit (PIE)",
+        memory="RAM: 64 KiB for code, 128 KiB for data and stacks. Flash image: code and constants 24 KiB together, 56 KiB with XIP_OFF=0xe000",
+        tested_on="Seeed XIAO ESP32-S3, Heltec WiFi LoRa 32 V4.3",
+        quirks=(
+            "Call ebm_pie_dsp_enable() once on each core before vector code, and align its buffers to 16 bytes.",
+            "Octal PSRAM: call ebm_opi_safe_handoff() before you stop, or other firmware can fail until the power has been off. An S3R2 has 2 MiB of another kind.",
+            "The ADC gives wrong samples without an error above 83,333 per second, and needs adc_start_value() first.",
+            _DMA_MAP,
+            "Timer TG0/T0 is in irq_start() and in timestamp-clock: use only one of them.",
+            "USB is on GPIO19 and GPIO20. usb-otg-bulk takes the serial port away while it runs.",
+            "After a wrong address the chip stands still without a message, until you reset it.",
+        ),
+        doc_ref="docs/DEVELOPER_CAPABILITIES.md#limits-of-every-program",
+    ),
+    "c3": ChipProfile(
+        name="ESP32-C3",
+        cpu="RISC-V, one core, 160 MHz",
+        memory="RAM: 64 KiB for code, 64 KiB for data and stack. Flash image: code and constants 24 KiB together, 56 KiB with XIP_OFF=0xe000",
+        tested_on="An ESP32-C3 board",
+        quirks=(
+            "No float at all: any use of it does not link.",
+            "The ADC gives wrong samples without an error above 83,333 per second, and needs adc_start_value() first.",
+            _DMA_MAP,
+            "Timer TG0/T0 is in irq_start() and in timestamp-clock: use only one of them.",
+            "USB is on GPIO18 and GPIO19.",
+        ),
+        doc_ref="docs/DEVELOPER_CAPABILITIES.md#limits-of-every-program",
+    ),
+    "esp32": ChipProfile(
+        name="ESP32",
+        cpu="Classic ESP32: Xtensa LX6, two cores, 160 MHz here",
+        memory="RAM: 64 KiB for code and 96 KiB more with EBM_SRAM0, 104 KiB for data and stacks. Flash image: code and constants 20 KiB together, 52 KiB with XIP_OFF=0xe000",
+        tested_on="Two boards, one of them an ESP-WROOM-32",
+        quirks=(
+            "Two cores that fetch code from one SRAM bank keep waiting for each other. In four jobs limited by that, they were 1.04x to 1.50x as fast as one core, "
+            "and 1.98x to 2.00x with EBM_SRAM0: see sram0-code-bank.",
+            "Pins such as GPIO26 and GPIO33 ignore the pull-up of gpio_hal.h, because theirs is in RTC_IO.",
+            "irq_start() and the sound of dac-audio need the same timer, TG0/T0: use only one of them.",
+            "The console is a serial port at 115,200 baud, at most 11,520 bytes per second. There is no USB inside the chip.",
+            "After a wrong address the chip stands still without a message, until you reset it.",
+        ),
+        doc_ref="docs/TOOLKIT_GUIDE.md#8-two-cores-at-full-speed-on-the-classic-esp32-ebm_sram0-appsplit_bank",
+    ),
+    "c5": ChipProfile(
+        name="ESP32-C5",
+        cpu="RISC-V (RV32IMAC), one core, 240 MHz",
+        memory="RAM: 64 KiB for code, 128 KiB for data and stack. Flash image: code and constants 24 KiB together, 48 KiB with XIP_OFF=0xe000",
+        tested_on="One Seeed XIAO ESP32-C5",
+        quirks=(
+            "A USB reset while flash is being read can stop the chip from starting anything from flash, with any firmware. To get it back: "
+            "esptool --chip esp32c5 --port PORT --no-stub --after watchdog-reset read-mac. Images from here prevent it: they clear bit 1 of 0x60096174.",
+            "The radio only runs from RAM and only receives. Where it tunes is not where reception was shown: see c5-radio.",
+            "Pins, I2C, ADC and battery are only checked by its bring-up (baremetal/c5/periph.c). There are no drivers for them.",
+        ),
+        doc_ref="bench/README.md#when-an-esp32-c5-stops-starting-from-flash",
+    ),
+    "c6": ChipProfile(
+        name="ESP32-C6",
+        cpu="RISC-V (RV32IMAC), one core here, 160 MHz",
+        memory="RAM: 64 KiB for code, 128 KiB for data and stack. Flash image: code and constants 24 KiB together, 56 KiB with XIP_OFF=0xe000",
+        tested_on="None yet, it only builds",
+        quirks=(
+            "Nothing here has run on an ESP32-C6. Treat all of it as untested.",
+            "Only starter, mcp_rpc, sdr_dsp_bench, rf_sense and rx_timing build for it. Its own functions are in baremetal/c6/ebm_c6.h.",
+        ),
+        doc_ref="docs/BENCH_RESULTS.md#evidence-by-chip-and-mode",
+    ),
+    "p4": ChipProfile(
+        name="ESP32-P4",
+        cpu="RISC-V (RV32IMAFC), one core here, 360 MHz",
+        memory="RAM: 64 KiB for code, 128 KiB for data and stack. Flash image: code and constants 16 KiB together, 48 KiB with XIP_OFF=0xe000",
+        tested_on="None yet, it only builds",
+        quirks=(
+            "Nothing here has run on an ESP32-P4. Treat all of it as untested.",
+            "Only starter and mcp_rpc build for it, and scripts/new_app.sh has no template. Its own functions are in baremetal/p4/ebm_p4.h.",
+        ),
+        doc_ref="docs/BENCH_RESULTS.md#evidence-by-chip-and-mode",
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -1198,12 +2360,206 @@ _TOOL_INDEX = _BM25Index([_tool_doc(t) for t in GATED_TOOLS])
 _GUIDE_INDEX = _BM25Index([_guide_doc(g) for g in WORKFLOW_GUIDES])
 
 
+# ---------------- Search for Reusable C Parts and Chip Profiles ----------------
+
+# So many cards come with everything, and a question in words gets no more than that. Together with the largest chip card, all schemas
+# and two guides, four still fit into one answer.
+FULL_CARDS = 4
+
+# Words that do not tell one part from another.
+_FILLER = frozenset(
+    "about all also am an and any are as at be best build but by can chip classic code component components could device do does driver drivers each esp "
+    "esp32 every existing find for from function functions get give has have help how if in into is it its library make me more my need no not "
+    "of on one only or other our out over own part parts please project same should so some something template templates than that the their "
+    "them then there these they this to too tool tools guide guides up use used using want was we what when where which while will with without "
+    "would you your".split()
+)
+# One chip in words. Only "ESP32" can be any of them, and a classic game is no chip.
+_CHIP_WORD_RE = re.compile(
+    r"\b(?:esp32[- ]?)?(s3|c3|c5|c6|p4)\b|\besp32[- ]?([chps]\d\d?)\b"
+    r"|\bclassic[- ](?:esp32|chip)\b|\besp32[- (]*classic\b|\b(?:esp32[- ]?)?(?:lx6|d0wd|wroom|wrover)\b", re.IGNORECASE
+)
+
+
+def _stems(text: str) -> list[str]:
+    """The words that matter, without their endings: 'filtering' and 'filters' both find 'filter'. CAN is a bus, can is not."""
+    stems = []
+    for word in _tokenize(re.sub(r"\bCAN\b|\bcan(?=[ -]?(?:bus|frame|message|transceiver))", "twai", text)):
+        stem = word
+        for ending in ("ing", "ly", "ed", "s", "e"):
+            if stem.endswith(ending) and len(stem) > len(ending) + 3 and not stem.endswith("ss"):
+                stem = stem[: -len(ending)]
+        if len(word) > 1 and not {word, stem} & _FILLER:
+            stems.append(stem)
+    return stems
+
+
+def _driver_names(c: CapabilitySpec) -> set[str]:
+    """Its id, its tags and its headers. A part without a header goes by the files that it is in."""
+    return {c.id, *c.drivers, *(Path(p).stem for p in (c.header, *c.sources) if p.endswith(".h") or (p and not c.header))}
+
+
+def _parts_by_name(wanted: str) -> set[str]:
+    """The parts with exactly this name. If there are none, those whose name contains it, and then those whose name it begins with."""
+    wanted = wanted.replace("-", "_")
+    for fits in (lambda name: name == wanted, lambda name: wanted in name, wanted.startswith):
+        ids = {c.id for c in CAPABILITIES if any(fits(name.replace("-", "_")) for name in _driver_names(c))}
+        if ids:
+            return ids
+    return set()
+
+
+def _capability_doc(c: CapabilitySpec) -> list[str]:
+    functions = re.findall(r"(\w+)\(", " ".join(c.signatures))
+    title, tags = f"{c.id} {c.name} ", " ".join((c.keywords, *c.drivers)) + " "
+    prose = re.sub(r"\S+/\S+", " ", " ".join((c.missing, *c.performance, *c.quirks)))  # without the words in its paths
+    return _stems(title * 3 + tags * 3 + " ".join((*c.apps, *sorted(_driver_names(c)), *functions, prose)))
+
+
+def _chip_doc(p: ChipProfile) -> list[str]:
+    return _stems("quirks traps limits offset flash ram memory boot pins board usb reset recover stuck " * 3 + " ".join((p.cpu, p.memory, *p.quirks)))
+
+
+_PART_INDEX = _BM25Index([_capability_doc(c) for c in CAPABILITIES] + [_chip_doc(p) for p in CHIP_PROFILES.values()])
+
+
+def _new_app_command(c: CapabilitySpec, chip: str) -> str:
+    """One command that makes a program with this part in it and builds it for RAM."""
+    template = c.template if chip in TEMPLATE_CHIPS[c.template] else "starter"
+    if chip not in TEMPLATE_CHIPS[template]:
+        return ""
+    command = f"bash scripts/new_app.sh ../my-app --chip {chip} --template {template} && make -C ../my-app"
+    # The Makefile of every other template names its files already, and the core is always linked.
+    files = [Path(p) for p in (c.header, *c.sources) if p and not p.startswith("baremetal/core/")]
+    if template != "starter" or not files:
+        return command
+    link = [str(p.relative_to("baremetal")) if p.parts[0] == "baremetal" else f"../{p}" for p in files if p.suffix in (".c", ".S")]
+    if chip == "c5":  # its core has this one
+        link = [p for p in link if p != "drivers/ebm_telemetry.c"]
+    folders = {"drivers", *(p.parts[1] for p in files if p.parts[0] == "baremetal"), *({chip} & {"c5", "c6"})}
+    include = " ".join(f"-I{f}" for f in sorted(folders))
+    if any(p.parts[0] == "usb" for p in files):
+        include += " -I../usb/include -DEBM_BAREMETAL"
+    return command + (f' EXTRA_SRC="{" ".join(link)}"' if link else "") + f' EXTRA_INC="{include}"'
+
+
+def _capability_card(c: CapabilitySpec, chips: list[str], full: bool) -> dict[str, Any]:
+    here = [chip for chip in chips if chip in c.chips]
+    card: dict[str, Any] = {"id": c.id, "name": c.name, "status": c.status}
+    if c.chips:
+        card["chips"] = {chip: c.chips[chip] for chip in (here if here and not full else c.chips)}
+        if chips and not here:
+            card["not_on"] = list(chips)
+    if c.header:
+        card["header"] = c.header
+    if not full:
+        return card
+    how = [_new_app_command(c, (here or list(c.chips))[0])] if c.status == "ready_to_call" else []
+    fields = {
+        "missing": c.missing,
+        "sources": list(c.sources),
+        "signatures": list(c.signatures),
+        "template_or_example": [line for line in (*how, c.example) if line],
+        "measured_performance": list(c.performance),
+        "conflicts_and_quirks": list(c.quirks),
+        "doc_ref": c.doc_ref,
+    }
+    return {**card, **{key: value for key, value in fields.items() if value}}
+
+
+def _chip_card(chip: str) -> dict[str, Any]:
+    """What holds for every program on a chip, with the traps of the boards in boards/ and the runs in docs/PROVENANCE.md as they are now."""
+    p = CHIP_PROFILES[chip]
+    levels = [image["level"] for image in load_firmware_catalog_data(_REPO_ROOT)[0] if image["chip"] == chip]
+    boards = {}
+    for path in sorted((_REPO_ROOT / "boards").glob("*.json")):
+        board = json.loads(path.read_text(encoding="utf-8"))
+        if f"CHIP={chip} " in board["build"]:
+            boards[f"boards/{path.name}"] = board["traps"]
+    return {
+        "chip": chip,
+        "name": p.name,
+        "cpu": p.cpu,
+        "flash_offset": FLASH_OFFSETS[chip],
+        "memory": p.memory,
+        "images_that_ran_on_a_board": f"{sum(level > 'L2' for level in levels)} of {len(levels)}",
+        "tested_on": p.tested_on,
+        "new_program": _new_app_command(CAPABILITIES[0], chip)
+        or f"make -C baremetal CHIP={chip} APP=starter MAIN=/path/to/main.c OUT=/path/to/build",
+        "quirks": list(p.quirks),
+        **({"board_traps": boards} if boards else {}),
+        "not_on_this_chip": [c.id for c in CAPABILITIES if c.chips and chip not in c.chips],
+        "doc_ref": p.doc_ref,
+    }
+
+
+def _search_parts(raw_query: str, prefixes: dict[str, list[str]], category: str, detail: str | None) -> dict[str, Any]:
+    """The reusable C parts, demos and known gaps that fit a query, and the profile of a chip that it asks about."""
+    text = " ".join(piece for piece in raw_query.split() if not _PREFIX_RE.match(piece))
+    named = list(dict.fromkeys((m.group(1) or m.group(2) or "esp32").lower() for m in _CHIP_WORD_RE.finditer(text)))
+    terms = _stems(_CHIP_WORD_RE.sub(" ", text))
+    chips = [chip for chip in prefixes["chip"] if chip] or named
+    filters = [v for v in prefixes["driver"] + prefixes["app"] if v]
+    if category == "all" and not (terms or chips or filters):
+        return {"hint": "find('all', category='capability') lists the reusable C parts, the demos and the known gaps."}
+
+    hits: list[tuple[float, CapabilitySpec]] = []
+    named_so = [_parts_by_name(v) for v in prefixes["driver"] if v]
+    for idx, c in enumerate(CAPABILITIES):
+        if any(c.id not in ids for ids in named_so):
+            continue
+        if any(v not in c.apps for v in prefixes["app"] if v):
+            continue
+        score = _PART_INDEX.score(idx, terms) if terms else 1.0
+        if filters:  # they have picked it already, and what goes by that name comes first
+            score += 1.0 + sum(v in c.id for v in prefixes["driver"])
+        if chips and not set(chips) & set(c.chips):
+            if not terms and not filters and not c.chips:
+                continue  # what is missing is missing on every chip
+            if c.chips:
+                score /= 2.0  # shown with a note if it fits much better than what the chip has
+        if score > 0.0:
+            hits.append((score, c))
+    if prefixes["chip"] or not terms:  # only what the chip has. If it has nothing like that, what other chips have
+        hits = [hit for hit in hits if not chips or not hit[1].chips or set(chips) & set(hit[1].chips)] or (hits if terms or filters else [])
+    compared = len(chips) > 1 and not terms and not filters
+    if compared:  # their profiles say what each of them lacks
+        hits = []
+    hits.sort(key=lambda hit: -hit[0])
+
+    asked = {} if filters else {
+        chip: _PART_INDEX.score(idx, terms) for idx, chip in enumerate(CHIP_PROFILES, start=len(CAPABILITIES)) if chip in chips
+    }
+    best = max([score for score, _ in hits[:1]] + list(asked.values()), default=0.0)
+    more: list[str] = []
+    if terms and not filters:
+        hits = [hit for hit in hits if hit[0] >= best / 2.5]
+        hits, more = hits[:FULL_CARDS], [c.id for _, c in hits[FULL_CARDS:]]
+    profiles = [_chip_card(chip) for chip, score in asked.items() if not terms or score >= best / 2.0 or prefixes["chip"] == [chip]]
+
+    full = detail != "summary" and len(hits) <= FULL_CARDS
+    found: dict[str, Any] = {"chips": profiles} if profiles else {}
+    found["capabilities"] = [_capability_card(c, chips, full) for _, c in hits]
+    if more:
+        found["more_capabilities"] = more
+    if any(c.chips for _, c in hits):
+        found["level_scale"] = LEVEL_SCALE
+    strange = ", ".join(chip for chip in chips if chip not in CHIP_PROFILES)
+    if strange:
+        found["hint"] = f"No program or driver here is for {strange}. There are some for {', '.join(CHIP_PROFILES)}, and c6 and p4 have never run on a board."
+    elif compared:
+        found["hint"] = "find('all', category='capability') lists every part with its evidence on each chip."
+    elif more or (hits and not full):
+        found["hint"] = "find('driver:<id>') opens one of these capabilities: C functions, sources, build command, measurements and limits."
+    return found
+
+
 def search_catalog(
     query: str,
     category: str = "all",
     detail: str | None = None,
 ) -> dict[str, Any]:
-    """Search gated tools and compact workflow guides using BM25 + typed prefixes."""
+    """Search gated tools, compact workflow guides and reusable C parts using BM25 + typed prefixes."""
     raw_query = query.strip()
     prefixes: dict[str, list[str]] = {"verb": [], "chip": [], "app": [], "driver": [], "guide": []}
     free_tokens: list[str] = []
@@ -1229,9 +2585,9 @@ def search_catalog(
             for v in vals:
                 all_terms.extend(_tokenize(v))
 
-    # Score gated tools (unless pure guide query or category=='guide').
+    # Score gated tools (unless pure guide query or category=='guide' or 'capability').
     scored_tools: list[tuple[float, ToolSpec]] = []
-    want_tools = category != "guide" and not (guide_only_request and not any(prefixes[k] for k in ("verb", "chip", "app", "driver")) and not free_tokens)
+    want_tools = category not in ("guide", "capability") and not (guide_only_request and not any(prefixes[k] for k in ("verb", "chip", "app", "driver")) and not free_tokens)
     if want_tools:
         for idx, t in enumerate(GATED_TOOLS):
             if category not in ("all", t.category):
@@ -1323,7 +2679,9 @@ def search_catalog(
                 scored_guides.append((0.5, GUIDES_BY_ID[gid]))
 
         scored_guides.sort(key=lambda item: (-item[0], item[1].id))
-        if not guide_only_request and category != "guide":
+        if category == "capability":
+            scored_guides = []
+        elif not guide_only_request and category != "guide":
             scored_guides = scored_guides[:2]
 
     include_guide_body = (
@@ -1353,11 +2711,18 @@ def search_catalog(
         "tools": tools_out,
         "guides": guides_out,
     }
+    # A tool name, a verb or another category asks for tools, and guide: asks for guides.
+    if category in ("all", "capability") and not (exact_tool or prefixes["verb"] or guide_only_request):
+        result.update(_search_parts(raw_query, prefixes, category, detail))
+
     if prefixes["app"]:
-        result["hint"] = "Call run('firmware_catalog', {'app': ...}) for exact SHA-256 hashes and L2-L5 levels."
-    elif not tools_out and not guides_out:
+        hint = "Call run('firmware_catalog', {'app': ...}) for exact SHA-256 hashes and L2-L5 levels."
+        result["hint"] = f"{hint} {result['hint']}" if "hint" in result else hint
+    elif category == "capability" and not (result.get("capabilities") or result.get("chips")):
+        result.setdefault("hint", "Nothing in this project fits. find('all', category='capability') lists every part, demo and known gap.")
+    elif not tools_out and not guides_out and not result.get("capabilities"):
         result["did_you_mean"] = suggest_tools(raw_query)
-        result["hint"] = "Try find('all'), find('guide:all'), or prefixes verb:/chip:/app:/driver:/guide:."
+        result.setdefault("hint", "Try find('all'), find('guide:all'), or prefixes verb:/chip:/app:/driver:/guide:.")
     return result
 
 
