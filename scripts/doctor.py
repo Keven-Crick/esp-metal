@@ -136,17 +136,13 @@ def look(chips):
 
     compilers, build, absent = {}, [], []
     for toolchain, commands in COMPILERS.items():
-        mine = [chip for chip in chips if chip in commands]
-        if not mine:
-            continue
-        # The build gets the first one on the PATH, which can be an older one from somewhere else. So every name is tried.
-        found = [compiler(name) for name in dict.fromkeys([toolchain + '-gcc', *(commands[chip] for chip in mine)])]
-        worst = next((one for one in found if not one['ok']), found[0])
-        compilers[toolchain + '-gcc'] = {**worst, 'chips': mine}
-        if not worst['ok']:
-            absent.append(toolchain)
-        elif python['ok'] and make['ok']:
-            build += mine
+        # make calls the compiler by the name for its chip and takes the first one on the PATH, which can be an older one from somewhere else. So each name counts on its own.
+        for command in dict.fromkeys(commands[chip] for chip in chips if chip in commands):
+            compilers[command] = {**compiler(command), 'chips': [chip for chip in chips if commands.get(chip) == command]}
+            if not compilers[command]['ok']:
+                absent += [toolchain] if toolchain not in absent else []
+            elif python['ok'] and make['ok']:
+                build += compilers[command]['chips']
     get = [toolchain for toolchain in absent if not installed(toolchain)]
     if get and (system, machine) not in ARCHIVES:
         todo.append(f'Get the compiler esp-{VERSION}: https://github.com/espressif/crosstool-NG/releases/tag/esp-{VERSION}')

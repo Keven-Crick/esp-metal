@@ -915,7 +915,7 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
             "void ebm_pie_cmag2_i16(const i16 *iq, u32 *out_mag2, u32 n_pairs)",
         ),
         quirk="ebm_pie_dsp_enable() once per core. y[i] = (sum of x[i+k] * h[k] + 16,384) >> 15, saturated. x holds n_out + n_taps - 1 samples: put the "
-        "last n_taps - 1 of each block before the next. Fast with h 16-byte aligned and 8 to 504 taps.",
+        "last n_taps - 1 of each block before the next. Fast with h 16-byte aligned and 8-504 taps.",
         template="pie_stream",
         example="baremetal/apps/pie_dsp_bench_main.c",
         apps=("pie_dsp_bench", "rf_sense", "pie_stream"),
@@ -977,7 +977,7 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
             "int ebm_capture_send(ebm_capture_t *c, u32 codec, u32 lanes, const i16 *x, u32 n)",
             "int ebm_capture_finish(ebm_capture_t *c, int ok)", "int ebm_usb_write(const u8 *p, u32 n, int end)",
         ),
-        quirk="n up to 1,024, lanes 1 (2 for I/Q), codec EBM_RAW or EBM_DELTA_RICE. ebm_capture_send() waits. 0: the PC stopped. Print nothing meanwhile. "
+        quirk="n max 1,024, lanes 1 (2 for I/Q), codec EBM_RAW or EBM_DELTA_RICE. ebm_capture_send() waits. 0: the PC stopped. Print nothing meanwhile. "
         "PC: host/ebm_stream.py. Own frames: flush(), ebm_usb_write(p, n, 1), ebm_crc32c() from crc32c.h. Packets have 63 bytes, not 64.",
         resource_claims=_SERIAL_PORT,
         template="pie_stream",
@@ -1296,13 +1296,13 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
         more_signatures=(
             "void ebm_adc_stop(ebm_adc_stream_t *s)", "int ebm_adc_pull_up(u32 pin, int on)",
         ),
-        quirk="GPIO: S3 1-10, C3 0-4, ESP32 32-39, max 3.3 V. range 0-3 (widest). S3, C3: stream of 611-83,333 Hz, 1-256 raw samples a block. "
-        "ebm_adc_next(): 1 block in out, 0 not yet, -1 samples lost. "
-        "Open pin: 1-29 mV, filters can go below 0. ebm_adc_pull_up(pin, 1) after open or start: raw 4,095.",
+        quirk="GPIO: S3 1-10, C3 0-4, ESP32 32-39, max 3.3 V. range 0-3 (widest). Open pin: 1-29 mV while sampled, filters can go below 0. "
+        "Only S3, C3: streams, 611-83,333 Hz, 1-256 raw samples a block; ebm_adc_next(): 1 block in out, 0 not yet, -1 samples lost; "
+        "ebm_adc_pull_up(pin, 1) after open/start: raw 4,095.",
         resource_claims={"ADC1": "ebm_adc", "GDMA_CH2": "ebm_adc"},
         pins=YOUR_PINS,
         example="At the top of the header. For a first look without a program of your own, run esp_adc or esp_scope",
-        measured="83,333/s for 10 s, no loss. One reading: 8 us S3, 24 C3, 9 ESP32",
+        measured="No loss in 10 s at 83,333/s. Reading: 8 us S3, 24 C3, 9 ESP32",
         performance=(
             "One reading takes 7.3 to 7.7 us on the S3, 23.7 us on the C3 and 8.9 us on the classic ESP32",
             "Without a gap on S3 and C3: 83,333 samples per second for 10 s and none missing, also beside I2S sound and a display",
@@ -1335,8 +1335,8 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
         more_signatures=(
             "void ebm_pwm_stop(u32 channel)",
         ),
-        quirk="channel 0-7 (C3: 0-5), 10 Hz to 10 MHz, four frequencies at most. ebm_pwm_start() returns the real one, or 0. duty 0-65,536 (25%: 16,384) "
-        "in 8,192 steps up to 4,882 Hz, 1,024 at 20,000. ESP32: a change waits up to two periods.",
+        quirk="channel 0-7 (C3: 0-5), 10 Hz to 10 MHz, max four frequencies. ebm_pwm_start() returns the real one, or 0. duty 0-65,536 (25%: 16,384) "
+        "in 8,192 steps up to 4,882 Hz, 1,024 at 20,000. ESP32: changes wait up to two periods.",
         resource_claims={"LEDC": "ebm_pwm"},
         pins=YOUR_PINS,
         example="At the top of the header. To try a pin without a program of your own, run esp_pwm",

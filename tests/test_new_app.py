@@ -214,8 +214,12 @@ def check_compiler(project, tmp):
     how to get one. If both are there, it takes the one from doctor.py: here, PlatformIO's is only a file that fails."""
     compilers = Path(shutil.which('xtensa-esp32s3-elf-gcc')).resolve().parents[1]
     path = os.pathsep.join(p for p in os.environ['PATH'].split(os.pathsep) if not list(Path(p or '.').glob('*-elf-gcc')))
-    image, mine, theirs = 'build/ebm_s3_starter_ram.bin', '.esp-metal/toolchains/xtensa-esp-elf-1', '.platformio/packages/toolchain-xtensa-esp-elf'
-    for home, places in (('none', {}), ('theirs', {theirs: compilers}), ('both', {mine: compilers, theirs: tmp / 'broken'})):
+    image, mine, theirs = 'build/ebm_s3_starter_ram.bin', '.esp-metal/toolchains/xtensa-esp-elf-1', '.platformio/packages/toolchain-xtensa-esp32s3'
+    (tmp / 'named/bin').mkdir(parents=True)  # a folder for one chip, with no other names in it
+    for tool in compilers.glob('bin/xtensa-esp32s3-elf-*'):
+        (tmp / 'named/bin' / tool.name).write_text(f'#!/bin/sh\nexec "{tool}" "$@"\n')
+        (tmp / 'named/bin' / tool.name).chmod(0o755)
+    for home, places in (('none', {}), ('theirs', {theirs: tmp / 'named'}), ('both', {mine: compilers, theirs: tmp / 'broken'})):
         copy = tmp / home / 'project'
         shutil.copytree(project, copy, ignore=shutil.ignore_patterns('build'))
         for place, folder in places.items():
@@ -229,7 +233,9 @@ def check_compiler(project, tmp):
         report = json.loads(run(sys.executable, '-B', ROOT / 'scripts/doctor.py', '--json', '--chip', 's3', env=env).stdout)
         if places:
             assert built.returncode == 0 and (copy / image).read_bytes() == (project / image).read_bytes(), built.stdout
-            assert report['build'] == ['s3'], report
+            assert report['build'] == ['s3'] and not any('--install-toolchain' in what for what in report['todo']), report
+            report = json.loads(run(sys.executable, '-B', ROOT / 'scripts/doctor.py', '--json', env=env).stdout)  # asked for all chips, it still says what is there
+            assert report['build'] == (['s3'] if home == 'theirs' else ['s3', 'esp32']), report
         else:
             assert built.returncode and 'scripts/doctor.py --install-toolchain --chip s3' in built.stdout and report['build'] == [], (built.stdout, report)
 
