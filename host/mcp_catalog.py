@@ -486,7 +486,7 @@ TEMPLATE_CHIPS: dict[str, tuple[str, ...]] = {
     "pie_stream": ("s3",),
 }
 
-LEVEL_SCALE = "L2 built, L3 ran from RAM, L4 and from flash, L5 two boards"
+LEVEL_SCALE = "L2 built, L3 ran from RAM, L4 also flash, L5 two boards"
 
 _READY = "docs/DEVELOPER_CAPABILITIES.md#ready-to-call"
 _DEMO = "docs/DEVELOPER_CAPABILITIES.md#only-inside-a-demo-or-a-self-test"
@@ -590,7 +590,7 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
             "void ebm_gfx_bswap_span(u16 *pixels, u32 count)",
         ),
         quirk="ebm_gfx_pie_enable() once per core. stride is in pixels. Draw into internal RAM, larger pictures with screen-strips. "
-        "Displays want the high byte first: ebm_gfx_bswap_span(pixels, count).",
+        "High byte first for displays: ebm_gfx_bswap_span(pixels, count).",
         template="gfx_display",
         example="templates/game_2d/main.c",
         apps=("gfx_bench", "gfx_amoled18", "audio_i2c", "toolkit_stress", "game_2d", "gfx_display"),
@@ -629,7 +629,7 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
         more_signatures=(
             "void ebm_screen_report(ebm_screen_t *s)",
         ),
-        quirk="for (ebm_fb_t *part; (part = ebm_screen_next(&screen)) != NULL;) draw(part); draw() has to fill all of each part. pixels: two strips of up to "
+        quirk="while ((part = ebm_screen_next(&screen))) draw(part); draw() fills all of each part. pixels: two strips of up to "
         "32,736 bytes in internal RAM, 16-byte aligned. connected = 0 without a display.",
         resource_claims=_DISPLAY_BUS,
         goes_with=("gfx",),
@@ -756,8 +756,8 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
             "void ebm_synth_note_off(ebm_synth_t *s, u32 voice_idx)",
             "void ebm_synth_render_i16(ebm_synth_t *s, i16 *out_pcm, u32 count)",
         ),
-        quirk="voice_idx 0-3. gain and sustain_level up to 32,767. Steps are added or taken away per sample. duty 1-254 is for EBM_WAVE_SQUARE. "
-        "Play the blocks with i2s-audio (S3, C3) or dac-audio (ESP32).",
+        quirk="voice_idx 0-3. gain and sustain_level up to 32,767. Steps are per sample. duty 1-254 is for EBM_WAVE_SQUARE. "
+        "Play blocks with i2s-audio (S3, C3) or dac-audio (ESP32).",
         goes_with=("i2s-audio", "dac-audio"),
         template="synth_audio",
         apps=("gfx_bench", "audio_i2c", "dac_audio", "toolkit_stress", "gfx_amoled18", "synth_audio", "game_2d"),
@@ -793,7 +793,7 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
             "void ebm_sdm_write_i8(u32 channel, i8 duty)",
         ),
         quirk="ebm_i2s_cfg_t: sample_rate_hz, pin_bck, pin_ws, pin_dout, pin_mclk (-1: none). stereo_frames: 4 blocks of up to 4,092 bytes, left and right in turn. "
-        "ebm_i2s_ring_next() gives the next block to fill, or NULL: never be 3 blocks late.",
+        "ebm_i2s_ring_next(): next block to fill, or NULL. Never be 3 blocks late.",
         resource_claims={"I2S0": "audio_hw", "GDMA_CH1": "audio_hw"},
         pins=YOUR_PINS,
         template="synth_audio",
@@ -911,8 +911,8 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
             "void ebm_pie_window_q15(const i16 *in, const i16 *win, i16 *out, u32 n)",
             "void ebm_pie_cmag2_i16(const i16 *iq, u32 *out_mag2, u32 n_pairs)",
         ),
-        quirk="ebm_pie_dsp_enable() once per core. y[i] = (sum of x[i+k] * h[k] + 16,384) >> 15, saturated. So x holds n_out + n_taps - 1 samples: put the "
-        "last n_taps - 1 of each block in front of the next. Fast with h 16-byte aligned and 8 to 504 taps.",
+        quirk="ebm_pie_dsp_enable() once per core. y[i] = (sum of x[i+k] * h[k] + 16,384) >> 15, saturated. x holds n_out + n_taps - 1 samples: put the "
+        "last n_taps - 1 of each block before the next. Fast with h 16-byte aligned and 8 to 504 taps.",
         template="pie_stream",
         example="baremetal/apps/pie_dsp_bench_main.c",
         apps=("pie_dsp_bench", "rf_sense", "pie_stream"),
@@ -974,7 +974,7 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
             "int ebm_capture_send(ebm_capture_t *c, u32 codec, u32 lanes, const i16 *x, u32 n)",
             "int ebm_capture_finish(ebm_capture_t *c, int ok)", "int ebm_usb_write(const u8 *p, u32 n, int end)",
         ),
-        quirk="n up to 1,024, lanes 1 (2 for I/Q), codec EBM_RAW or EBM_DELTA_RICE. ebm_capture_send() waits, and returns 0 if the PC stopped. Print nothing meanwhile. "
+        quirk="n up to 1,024, lanes 1 (2 for I/Q), codec EBM_RAW or EBM_DELTA_RICE. ebm_capture_send() waits. 0: the PC stopped. Print nothing meanwhile. "
         "PC: host/ebm_stream.py. Own frames: flush(), ebm_usb_write(p, n, 1), ebm_crc32c() from crc32c.h. Packets have 63 bytes, not 64.",
         resource_claims=_SERIAL_PORT,
         template="pie_stream",
@@ -1293,13 +1293,13 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
         more_signatures=(
             "void ebm_adc_stop(ebm_adc_stream_t *s)",
         ),
-        quirk="GPIO: S3 1-10, C3 0-4, ESP32 32-39, up to 3.3 V. range 0-3, 3 is widest. Stream (S3, C3): 611-83,333 Hz, 1-256 raw samples per block. "
+        quirk="GPIO: S3 1-10, C3 0-4, ESP32 32-39, up to 3.3 V. range 0-3 (widest). Stream (S3, C3): 611-83,333 Hz, 1-256 raw samples per block. "
         "ebm_adc_next(): 1 block in out, 0 not yet, -1 samples lost. "
-        "An open pin reads about 1 mV, so filters with negative coefficients can go slightly below 0.",
+        "An open pin reads about 1 mV: filters with negative coefficients can go below 0.",
         resource_claims={"ADC1": "ebm_adc", "GDMA_CH2": "ebm_adc"},
         pins=YOUR_PINS,
         example="At the top of the header. For a first look without a program of your own, run esp_adc or esp_scope",
-        measured="83,333/s for 10 s without a loss. One reading: 7.3 us S3, 23.7 C3, 8.9 ESP32",
+        measured="83,333/s for 10 s, no loss. One reading: 7.3 us S3, 23.7 C3, 8.9 ESP32",
         performance=(
             "One reading takes 7.3 us on the S3, 23.7 us on the C3 and 8.9 us on the classic ESP32",
             "Without a gap on S3 and C3: 83,333 samples per second for 10 s and none missing, also beside I2S sound and a display",
@@ -2830,22 +2830,21 @@ def _search_parts(raw_query: str, prefixes: dict[str, list[str]], category: str,
     in_words = list(dict.fromkeys((m.group(1) or m.group(2) or "esp32").lower() for m in _CHIP_WORD_RE.finditer(text)))
     terms = _stems(_CHIP_WORD_RE.sub(" ", text))
     chips = [chip for chip in prefixes["chip"] if chip] or in_words
-    names, apps = ([v for v in prefixes[kind] if v] for kind in ("driver", "app"))
+    names, apps = (list(dict.fromkeys(v for v in prefixes[kind] if v)) for kind in ("driver", "app"))
     picked = bool(names or apps)
     if category == "all" and not (terms or chips or picked):
         return {"hint": "find('all', category='capability') lists the reusable C parts, the demos and the known gaps."}
 
-    unclear: list[str] = []
-    either: list[set[str]] = []  # what one name can mean
+    called = {name: _called(name, chips[0] if chips else "") for name in names}
+    by_name = len(names) > 1 or (bool(names) and not terms)  # if not, a name only narrows down what the words can mean
+    unclear = [text for _, text in called.values() if text] if by_name else []
+    either = [{c.id for c in parts} for parts, text in called.values() if text]  # what one name can mean
     alternatives = len(names) < 2  # all that is found, unless somebody asks for several things
     ids = {c.id for c in CAPABILITIES}
-    if len(names) == 1:
+    if len(names) > 1:  # several parts for one program
+        ids = {c.id for parts, _ in called.values() for c in parts}
+    elif names:
         ids = _parts_by_name(names[0])
-    elif names:  # several parts for one program
-        called = [_called(name, chips[0] if chips else "") for name in names]
-        ids = {c.id for found, _ in called for c in found}
-        unclear = [text for _, text in called if text]
-        either = [{c.id for c in found} for found, text in called if text]
     pool = [c for c in CAPABILITIES if c.id in ids and all(app in c.apps for app in apps)]
 
     fits = [c for c in pool if not chips or not c.chips or set(chips) & set(c.chips)]
@@ -2858,6 +2857,7 @@ def _search_parts(raw_query: str, prefixes: dict[str, list[str]], category: str,
         pool = [c for c in pool if c.chips] if len(chips) == 1 else []  # profiles of several chips say what each of them lacks
 
     more: list[str] = []
+    left_out: list[CapabilitySpec] = []  # what a question also needs, if it has more topics than there are cards
     if terms and len(names) < 2:
         part = {c.id: c for c in pool}
         place = {name: idx for idx, name in enumerate([*(c.id for c in CAPABILITIES), *CHIP_PROFILES])}
@@ -2871,13 +2871,14 @@ def _search_parts(raw_query: str, prefixes: dict[str, list[str]], category: str,
         ranked = sorted((name for name in total if total[name]), key=lambda name: -total[name])
         best, alternatives = _best_for_each_topic(ranked, terms, score)
         about_chip = [name for name in best if name not in part]
-        pool = _without_stand_ins([part[name] for name in best if name in part])[:FULL_CARDS]
+        chosen = _without_stand_ins([part[name] for name in best if name in part])
+        pool, left_out = chosen[:FULL_CARDS], [] if alternatives else chosen[FULL_CARDS:]
         for c in tuple(pool):  # and what it is no use without
             other = next((part[i] for i in c.goes_with if i in part and part[i] in fits and set(part[i].chips) & set(c.chips)), None)
-            if other and other not in pool and len(pool) < FULL_CARDS:
-                pool.insert(pool.index(c) + 1, other)
+            if other and other not in (*pool, *left_out):
+                pool.insert(pool.index(c) + 1, other) if len(pool) < FULL_CARDS else left_out.append(other)
         top = total[pool[0].id] if pool else 0.0
-        more = [name for name in ranked if name in part and total[name] >= top / 2.5 and name not in {c.id for c in pool}][: FULL_CARDS + 1 - len(pool)] if pool else []
+        more = [name for name in ranked if name in part and total[name] >= top / 2.5 and name not in {c.id for c in (*pool, *left_out)}][: FULL_CARDS + 1 - len(pool)] if pool else []
 
     cards = len(pool) <= max(FULL_CARDS, len(names))
     found: dict[str, Any] = {"hint": "", "capabilities": [_capability_card(c, chips, full) if cards else _listed(c, chips) for c in pool]}
@@ -2885,15 +2886,27 @@ def _search_parts(raw_query: str, prefixes: dict[str, list[str]], category: str,
         found["capabilities"] = [{**_listed(c, chips), "name": c.name} for c in pool]
     hints = []
     ready = [c for c in pool if c.status == "ready_to_call"]
-    if cards and ready:
+    if cards and (ready or (by_name and pool)):
         chip = max(chips or CHIP_PROFILES, key=lambda chip: sum(chip in c.chips for c in ready))  # the first one that has the most
         together = compose(chip, [*pool, *elsewhere] if len(names) > 1 else _without_stand_ins(pool), either=[{c.id for c in pool}] if alternatives else either)
-        together["warnings"] = unclear + together["warnings"]
-        if together["drivers"] or together["conflicts"]:
-            hints.append(_how_to_build(chip, together["drivers"]) if together["ok"] else "These parts need the same hardware: see compose.conflicts.")
-            if together["drivers"] == [c.id for c in pool]:
-                del together["drivers"]  # that is all of them
-            found["compose"] = {key: value for key, value in together.items() if value or key == "ok"}
+        used = together["drivers"]
+        if by_name:  # each name has to mean one part, and that has to be in there
+            missing = [name for name, (parts, text) in called.items() if text or parts[0].id not in used]
+        else:
+            missing = [c.id for c in (*pool, *left_out) if c.id not in used]
+        if left_out:
+            everything = " ".join(f"driver:{c.id}" for c in (*pool, *left_out))
+            unclear.append(f"A question in words gets {FULL_CARDS} parts at most. For all of them: find('chip:{chip} {everything}').")
+        if used or together["conflicts"] or by_name:
+            if missing:
+                hints.append(f"Incomplete, not resolved: {', '.join(missing)}. See compose.warnings.")
+            if together["conflicts"]:
+                hints.append("These parts need the same hardware: see compose.conflicts.")
+            elif used:
+                hints.append(_how_to_build(chip, used))
+            answer = {"ok": together["ok"] and bool(used), "complete": not missing, "chip": chip, "resolved": used, "unresolved": missing}
+            rest = {**together, "warnings": unclear + together["warnings"]}
+            found["compose"] = answer | {key: rest[key] for key in ("includes", "extra_src", "extra_inc", "conflicts", "warnings") if rest[key]}
     if "compose" not in found:
         hints += unclear
     if more:
@@ -3072,7 +3085,7 @@ def search_catalog(
     if about_parts:  # then only the names of a guide and of tools for the same thing go along, and no tools from three parts on
         few = len(parts.get("capabilities", [])) < 3
         close = [t for t in matched_tools if few and set(t.name.split("_")) & set(free_tokens)][:TOOLS_BESIDE_PARTS]
-        result: dict[str, Any] = {"ok": True, **parts, "tool_count": len(matched_tools), "tools": [{"name": t.name} for t in close]}
+        result: dict[str, Any] = {"ok": True, **parts, "tools": [{"name": t.name} for t in close]}
         result["guides"] = [{"id": g.id} for _, g in scored_guides[:1]]
     else:
         result = {

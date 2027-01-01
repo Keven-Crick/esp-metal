@@ -245,7 +245,7 @@ def test_find_discovery_and_guides() -> None:
 
     # Combined chip: + driver:
     res_pie = call_find(query="chip:esp32s3 driver:pie")
-    assert res_pie["tool_count"] >= 1
+    assert call_find(query="chip:esp32s3 driver:pie", category="firmware")["tool_count"] >= 1
     assert any(g["id"] == "pie-simd" for g in res_pie["guides"])
 
     # Typed app: prefix surfaces firmware tools + dual-core guide.
@@ -383,10 +383,32 @@ def test_several_drivers_in_one_program() -> None:
     # Two drivers are both in the answer, with one set of lines for the Makefile. The chip still counts.
     answer = _find("chip:s3 driver:adc driver:pwm", category="capability")
     lines = {"ok": True, "chip": "s3", "includes": ["ebm_adc.h", "ebm_pwm.h"], "extra_src": "drivers/ebm_adc.c drivers/ebm_pwm.c", "extra_inc": "-Idrivers"}
-    assert [c["id"] for c in answer["capabilities"]] == ["adc", "pwm"] and answer["compose"] == lines
+    assert [c["id"] for c in answer["capabilities"]] == ["adc", "pwm"]
+    assert answer["compose"] == {**lines, "complete": True, "resolved": ["adc", "pwm"], "unresolved": []}
     assert compose("esp32s3", "adc, pwm,ADC") == {**lines, "drivers": ["adc", "pwm"], "conflicts": [], "warnings": [], "errors": []}
     answer = _find("chip:c5 driver:adc driver:radio")
     assert [c["id"] for c in answer["capabilities"]] == ["c5-radio"] and "adc is not for c5" in str(answer["compose"]["warnings"])
+
+    # find() also helps with a part of what somebody wants. Then it names what is missing, so that nobody takes "ok" for all of it.
+    for query, resolved, unresolved in (
+        ("chip:s3 driver:adc driver:pwmm", ["adc"], ["pwmm"]),  # a typo
+        ("chip:s3 driver:adc driver:spi", ["adc"], ["spi"]),  # only a demo
+        ("chip:c5 driver:adc driver:radio", ["c5-radio"], ["adc"]),  # not on this chip
+        ("chip:s3 driver:adc driver:psram", ["opi-psram", "adc"], ["psram"]),  # can mean two parts
+        ("chip:s3 driver:pwmm", ["pwm"], ["pwmm"]),
+        ("chip:s3 driver:rmt driver:pcnt", [], ["rmt", "pcnt"]),
+        ("stream audio from an i2s microphone to the pc", ["ebm1-frames"], ["audio-input-effects"]),
+    ):
+        answer = _find(query)
+        fields = {key: answer["compose"][key] for key in ("ok", "complete", "resolved", "unresolved")}
+        assert fields == {"ok": bool(resolved), "complete": False, "resolved": resolved, "unresolved": unresolved}, (query, fields)
+        assert answer["hint"].startswith(f"Incomplete, not resolved: {', '.join(unresolved)}. ") and answer["compose"]["warnings"], answer
+
+    # A question in words has four cards at most. If it needs more parts, it names them, and the question that gets all of them.
+    answer = _find("adc pwm i2c display sound fft crypto")["compose"]
+    everything = _find(re.search(r"find\('([^']+)'\)", " ".join(answer["warnings"]))[1])["compose"]
+    assert len(answer["resolved"]) == 4 and not answer["complete"] and {"adc", "i2s-audio"} <= set(answer["unresolved"]), answer
+    assert everything["ok"] and everything["complete"] and set(everything["resolved"]) == {*answer["resolved"], *answer["unresolved"]}, everything
 
     # Exclusive hardware is a conflict, however somebody asks.
     timer = [{"resource": "TG0_T0", "drivers": ["dac-audio", "timestamp-clock"]}]
@@ -396,6 +418,8 @@ def test_several_drivers_in_one_program() -> None:
     answer = compose("esp32", "dac,rx-timing")
     assert answer["conflicts"] == timer and "timestamp-clock is not for esp32" in answer["errors"][0]
     assert [c["resource"] for c in compose("s3", "usb-otg-bulk,ebm1-frames")["conflicts"]] == ["USB_SERIAL"]
+    answer = _find("chip:s3 driver:display-co5300 driver:sx1262-rx")["compose"]  # nothing is missing, but they cannot go together
+    assert answer["complete"] and not answer["ok"] and answer["conflicts"] and "extra_src" not in answer
 
     # Of two alternatives a program needs only one, so they are no conflict, and a name that fits both has to be made clear.
     for query in ("driver:psram", "psram", "timer", "chip:s3 driver:psram driver:adc"):

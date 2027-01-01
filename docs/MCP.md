@@ -77,7 +77,14 @@ Answers are short, because an agent pays for every character: about 1,300 for on
 
 ### Several Parts in One Program
 
-If at least one part is ready, the answer also has `compose`: `includes`, `extra_src` and `extra_inc` for all of them together, each file once. The `hint` has the two commands that make a project with them and build it: [new_app.sh](../scripts/new_app.sh) `--drivers` writes these lines for you. In a project that you already have, they go into its `Makefile`. Two parts can want the same hardware:
+If you ask with `driver:`, or if at least one part is ready, the answer also has `compose`: `includes`, `extra_src` and `extra_inc` for all of them together, each file once. **Check two fields before you build:**
+
+* **`ok`:** there are parts in `resolved`, and they go together.
+* **`complete`:** nothing that you asked for is missing. If it's `false`, `unresolved` has the names that are unknown or unclear, that your chip doesn't have, or that are only a demo. `warnings` says why. So `driver:adc driver:pwmm` gives you the ADC with `ok: true`, but `complete: false`.
+
+A question in words gets four cards at most. If it needs more parts, they are in `unresolved`, too, and `warnings` has the question that gets all of them.
+
+The `hint` has the two commands that make a project with them and build it: [new_app.sh](../scripts/new_app.sh) `--drivers` writes these lines for you. In a project that you already have, they go into its `Makefile`. Two parts can want the same hardware:
 
 | Hardware | Examples | In the answer |
 |---|---|---|
@@ -93,7 +100,7 @@ Scripts get the same from the command line:
 python3 host/mcp_catalog.py compose --chip s3 --drivers adc,pwm --json
 ```
 
-This prints one JSON object with `ok`, `chip`, `drivers`, `includes`, `extra_src`, `extra_inc`, `conflicts`, `warnings` and `errors`. The exit status is 0 if the drivers go together, and 2 if there is a conflict, a name is unknown, or a driver isn't ready for this chip. With `--template game_2d`, the drivers of that template count as well.
+This prints one JSON object with `ok`, `chip`, `drivers`, `includes`, `extra_src`, `extra_inc`, `conflicts`, `warnings` and `errors`. The exit status is 0 if the drivers go together, and 2 if there is a conflict, a name is unknown, or a driver isn't ready for this chip. There are no partial results here, so `complete`, `resolved` and `unresolved` are only in the answers of `find()`. With `--template game_2d`, the drivers of that template count as well.
 
 The entries are in [mcp_catalog.py](../host/mcp_catalog.py), written by hand from the headers and from the pages in this folder. If you change one of those, change the entry, too. Nothing of this is in `tools/list`, so it costs no tokens until an agent asks.
 
