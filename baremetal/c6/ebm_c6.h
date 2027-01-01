@@ -9,8 +9,8 @@
  *   - components/soc/esp32c6/include/soc/{soc_caps,ext_mem_defs,gpio_sig_map,regi2c_bbpll,regi2c_saradc}.h
  *   - components/hal/esp32c6/include/hal/{clk_tree_ll,lpwdt_ll,mmu_ll,regi2c_ctrl_ll}.h
  *
- * Evidence status: L2 (compile, disassembly, ROM-call, and image-format verified only;
- * not yet executed on physical ESP32-C6 silicon).
+ * Evidence status: L2 (compile, disassembly, ROM-call, and image-format verified only). Of all this, only the start-up
+ * code in boot.c has run on a chip: one ESP32-C6, revision 0.1, from RAM.
  * Strictly zero RF TX: PMU_XPD_TXRF_I2C (BIT28) and all RF TX blocks are never written. */
 #ifndef EBM_C6_H
 #define EBM_C6_H

@@ -1815,9 +1815,9 @@ CHIP_PROFILES: dict[str, ChipProfile] = {
         name="ESP32-C6",
         cpu="RISC-V (RV32IMAC), one core here, 160 MHz",
         memory="RAM: 64 KiB for code, 128 KiB for data and stack. Flash image: code and constants 24 KiB together, 56 KiB with XIP_OFF=0xe000",
-        tested_on="None yet, it only builds",
+        tested_on="Only its start-up code, on one Seeed XIAO ESP32-C6",
         quirks=(
-            "Nothing here has run on an ESP32-C6. Treat all of it as untested.",
+            "Only the start-up code has run on an ESP32-C6: one board, from RAM. Treat everything else as untested.",
             "Only starter, mcp_rpc, sdr_dsp_bench, rf_sense and rx_timing build for it. Its own functions are in baremetal/c6/ebm_c6.h.",
         ),
         doc_ref="docs/BENCH_RESULTS.md#evidence-by-chip-and-mode",

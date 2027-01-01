@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* Keven Crick. Zero-SDK ESP32-C6 (RV32IMAC) boot sequence:
  *   1. Disarm TIMG0/TIMG1 MWDT, LP_WDT (RWDT), and SWD (Super Watchdog).
- *   2. Put the CPU on the 40 MHz crystal and enable Modem/LPCON ICG and I2C_ANA_MST on XTAL
+ *   2. Put the CPU on the 40 MHz crystal and enable Modem/LPCON ICG and I2C_ANA_MST, at 160 MHz from the PLL
  *      (strictly BBPLL 0x66, SAR 0x69 and the voltage regulators 0x6D).
  *   3. Set the core voltage that the factory stored, then start the 480 MHz PLL. Only if the PLL is ready, switch to
  *      160 MHz CPU / 40 MHz AHB / 40 MHz APB. Otherwise stay on the crystal, send the log and stop.
@@ -102,6 +102,15 @@ static u32 disarm_watchdogs(void)
 
 void c6_modem_i2c_mst_enable(void)
 {
+    /* Power for the PLL and its settings, then its outputs (clk_tree_ll.h:76-81, pcr_reg.h:1766). This comes first, because
+     * the bus takes its clock from the PLL, and a boot without USB may have left it off. */
+    REG(C6_PMU_IMM_HP_CK_POWER) = C6_BIT(28) | C6_BIT(29) | C6_BIT(30);
+    REG(C6_PMU_IMM_HP_CK_POWER) = C6_BIT(25);
+    c6_fence();
+    delay_us(50u);
+    REG(C6_PCR_PLL_DIV_CLK_EN) |= 0x7Fu;
+    c6_fence();
+
     /* Enable Modem APB clock in PCR (pcr_reg.h:1560). */
     REG(C6_PCR_MODEM_APB_CONF) = (REG(C6_PCR_MODEM_APB_CONF) | C6_BIT(0)) & ~C6_BIT(1);
     c6_fence();
@@ -115,12 +124,15 @@ void c6_modem_i2c_mst_enable(void)
     REG(C6_PMU_IMM_SLEEP_SYSCLK)      = C6_BIT(28);
     c6_fence();
 
-    /* Enable analog I2C master clock on XTAL (MODEM_LPCON_CLK_I2C_MST_SEL_160M=0,
-     * CLK_CONF BIT2, FORCE_ON BIT2; modem_lpcon_reg.h, hal/regi2c_ctrl_ll.h).
-     * It moves to 160 MHz only once the PLL is ready. */
-    REG(C6_MODEM_LPCON_BASE + 0x10u) &= ~C6_BIT(0);
+    /* Clock for the analog I2C master (MODEM_LPCON_CLK_I2C_MST_SEL_160M, CLK_CONF BIT2, FORCE_ON BIT2; modem_lpcon_reg.h,
+     * hal/regi2c_ctrl_ll.h). It has to be the 160 MHz of the PLL: from the crystal, the first transfer hung on a real chip,
+     * and everything read 0. The reset (RST_CONF BIT2) frees a master that hangs. */
+    REG(C6_MODEM_LPCON_BASE + 0x10u) |= C6_BIT(0);
     REG(C6_MODEM_LPCON_BASE + 0x18u) |= C6_BIT(2);
     REG(C6_MODEM_LPCON_BASE + 0x1Cu) |= C6_BIT(2);
+    c6_fence();
+    REG(C6_MODEM_LPCON_BASE + 0x24u) |= C6_BIT(2);
+    REG(C6_MODEM_LPCON_BASE + 0x24u) &= ~C6_BIT(2);
     c6_fence();
 }
 
@@ -234,26 +246,20 @@ static void clock_setup_crystal(void)
 }
 
 #if CPU_MHZ != 40
-/* Starts the PLL at 480 MHz. The CPU must run from the crystal, so the waits here take four times as long as they say.
+/* Sets the PLL to 480 MHz. It has had its power since c6_modem_i2c_mst_enable(). The CPU must run from the crystal, so the
+ * waits here take four times as long as they say.
  * Returns 1 << 8 if the PLL is ready to use | its status register: bits 3:0 calibration result, 4 and 5 out of range.
  *
  * This works like the start-up of the ESP32-C5, which has the same PLL block and was measured on a board:
  *   - Bit 7 of the status is called lock, but it read 0 while the PLL ran at exactly 480 MHz. So it is not used here.
  *     ESP-IDF does not use it either: it waits for the calibration.
  *   - After power-up the settings were not the ones for 480 MHz, so they are always written.
- * Different on the ESP32-C6: the crystal has 40 MHz instead of 48, so the settings have other values, and the bus to them
- * runs from the crystal until the PLL is ready.
- * None of this has run on an ESP32-C6. Only a board can show how its lock bit behaves, and whether the log gets out if
- * the PLL fails: the USB port takes its clock from this PLL. */
+ * Different on the ESP32-C6: the crystal has 40 MHz instead of 48, so the settings have other values.
+ * On the first ESP32-C6 (revision 0.1, from RAM), the status was 0xc2, so bit 7 was 1 there, and the CPU ran at 160.00 MHz.
+ * When this check had failed before, the log still came over USB. But that was the bus, not the PLL: if the PLL itself
+ * fails, USB may stop too, because it takes its clock from there. */
 static u32 start_pll(void)
 {
-    /* Power for the PLL and its settings, then its outputs (clk_tree_ll.h:76-81, pcr_reg.h:1766). */
-    REG(C6_PMU_IMM_HP_CK_POWER) = C6_BIT(28) | C6_BIT(29) | C6_BIT(30);
-    REG(C6_PMU_IMM_HP_CK_POWER) = C6_BIT(25);
-    c6_fence();
-    delay_us(50u);
-    REG(C6_PCR_PLL_DIV_CLK_EN) |= 0x7Fu;
-
     /* Calibrate with the settings for a 40 MHz crystal (clk_tree_ll.h:301-362, rtc_clk.c:160-178). */
     REG(C6_I2C_ANA_MST_CONF0) = (REG(C6_I2C_ANA_MST_CONF0) & ~C6_BIT(2)) | C6_BIT(3);
     c6_fence();
@@ -290,8 +296,6 @@ static void clock_setup_pll(void)
     REG(C6_PCR_APB_FREQ_CONF) = (REG(C6_PCR_APB_FREQ_CONF) & ~0xFFFFu) | 0u;
     c6_fence();
     clock_source(1u);
-    REG(C6_MODEM_LPCON_BASE + 0x10u) |= C6_BIT(0); /* the analog bus at 160 MHz, as in ESP-IDF (regi2c_ctrl_ll.h:64-67) */
-    c6_fence();
 }
 #endif
 

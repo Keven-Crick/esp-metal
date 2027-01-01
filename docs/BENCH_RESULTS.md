@@ -26,6 +26,8 @@ L0 proposed; L1 source only; L2 built or cross-compiled; L3 checked on one devic
 | ESP32-P4 | 2 apps L2, none has run | 2 apps L2, none has run | L0 | L2 |
 | ESP32-H2 | L0 | L0 | L0 | L2 |
 
+**ESP32-C6:** on 1 January 2027, its start-up code ran on a chip for the first time: on one Seeed XIAO ESP32-C6 (revision 0.1), from RAM, in programs that are not in this repository. At first it stopped before `main()`, because the bus to the analog part hung when it ran from the crystal. Since the fix it gets the 160 MHz of the PLL, as in ESP-IDF. Then three programs ran to their end, and the CPU ran at 160.00 MHz. In this repository, the PLL now also gets its power before the bus takes its clock, as on the ESP32-C5. This order, and the ten images below, have not run on a chip yet. Nobody has tried a start from flash, a real power-up or another board either.
+
 For every RAM image that ran, the whole flash was compared before and after, except for `heltec_park`, `split_bank` and `split_bank_bench`. None of these three contains code that writes flash. On S3 and C3 the core voltage was put back to its power-up setting before each run, because a USB reset keeps what the firmware before had set.
 
 ## Memory by image
@@ -69,11 +71,11 @@ All 104 `ebm_*.bin` images, in bytes. Two builds of each are bit-identical (`312
 | c5_rx_timing_ram | L3 | 21920 | 20768 | 1072 | 4128 | 8192 | 0 | 0 | 0 | 0 |
 | c5_sdr_dsp_bench_flash | L4 | 28736 | 17552 | 896 | 43840 | 8192 | 176 | 64 | 0 | 0 |
 | c5_sdr_dsp_bench_ram | L3 | 18240 | 17280 | 880 | 43840 | 8192 | 0 | 0 | 0 | 0 |
-| c6_mcp_rpc_flash | L2 | 28736 | 13872 | 1584 | 29840 | 8192 | 176 | 64 | 0 | 0 |
-| c6_mcp_rpc_ram | L2 | 15152 | 13520 | 1552 | 29840 | 8192 | 0 | 0 | 0 | 0 |
+| c6_mcp_rpc_flash | L2 | 28736 | 13888 | 1584 | 29840 | 8192 | 176 | 64 | 0 | 0 |
+| c6_mcp_rpc_ram | L2 | 15168 | 13536 | 1552 | 29840 | 8192 | 0 | 0 | 0 | 0 |
 | c6_rf_sense_flash | L2 | 28736 | 16608 | 2336 | 13728 | 8192 | 176 | 64 | 0 | 0 |
 | c6_rf_sense_ram | L2 | 18688 | 16288 | 2320 | 13728 | 8192 | 0 | 0 | 0 | 0 |
-| c6_rx_timing_flash | L2 | 28736 | 21104 | 1072 | 3104 | 8192 | 176 | 64 | 0 | 0 |
+| c6_rx_timing_flash | L2 | 28736 | 21120 | 1072 | 3104 | 8192 | 176 | 64 | 0 | 0 |
 | c6_rx_timing_ram | L2 | 21920 | 20784 | 1056 | 3104 | 8192 | 0 | 0 | 0 | 0 |
 | c6_sdr_dsp_bench_flash | L2 | 28736 | 17392 | 864 | 42816 | 8192 | 176 | 64 | 0 | 0 |
 | c6_sdr_dsp_bench_ram | L2 | 18000 | 17072 | 848 | 42816 | 8192 | 0 | 0 | 0 | 0 |

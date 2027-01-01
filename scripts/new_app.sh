@@ -116,7 +116,7 @@ case $chip in
   esp32) offset=0x1000 ;;
   c5) image=build/ebm_c5_bringup offset=0x2000 stub=''
       trouble=". If it does not start, [reset the whole chip]($web/bench/README.md#when-an-esp32-c5-stops-starting-from-flash)" ;;
-  c6) proof="So far it has only been built ($level), and so has the core it uses: neither has run on such a chip yet." ;;
+  c6) proof="So far it has only been built ($level). Of the core it uses, only the start-up code has run on such a chip: on one board, from RAM." ;;
 esac
 case $template in
   game_2d) proof="$ran Nobody has seen it on a display yet." watch="Play it: \`pyserial-miniterm \"\$PORT\" 115200\`. The keys w, a, s and d steer, and Ctrl+] ends that." ;;
