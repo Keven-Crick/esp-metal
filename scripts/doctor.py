@@ -45,6 +45,7 @@ COMPILERS = {
 }
 CHIPS = [chip for chips in COMPILERS.values() for chip in chips]
 TOOLCHAINS = Path.home() / '.esp-metal' / 'toolchains'
+PLATFORMIO = Path.home() / '.platformio' / 'packages'
 ESPTOOL = ('python3 -m venv ~/.esp-metal/venv && ~/.esp-metal/venv/bin/pip install "esptool>=5,<6" && '
            'export PATH="$HOME/.esp-metal/venv/bin:$PATH"')
 
@@ -79,7 +80,9 @@ def program(name, version, argument='--version'):
 
 
 def compiler(name):
-    found = program(name, r'(esp-\d[\w.]*|\d+\.\d+\.\d+)')
+    """The one that the build takes. baremetal/Makefile looks in the same places, in the same order."""
+    mine, theirs = sorted(TOOLCHAINS.glob(f'*/bin/{name}')), sorted(PLATFORMIO.glob(f'toolchain-*/bin/{name}'))
+    found = program(shutil.which(name) or [*mine[-1:], *theirs, name][0], r'(esp-\d[\w.]*|\d+\.\d+\.\d+)')
     return {**found, 'ok': found['version'] == 'esp-' + VERSION}
 
 
@@ -95,7 +98,7 @@ def folder(toolchain):
 
 
 def installed(toolchain):
-    return compiler(folder(toolchain) / 'bin' / f'{toolchain}-gcc')['ok']
+    return compiler(str(folder(toolchain) / 'bin' / f'{toolchain}-gcc'))['ok']
 
 
 def export(toolchains):
@@ -226,7 +229,7 @@ def install(step):
         with tarfile.open(archive) as tar:
             tar.extractall(work, **({'filter': 'data'} if hasattr(tarfile, 'data_filter') else {}))
         new = Path(work, step['toolchain'])
-        if not compiler(new / 'bin' / f'{step["toolchain"]}-gcc')['ok']:
+        if not compiler(str(new / 'bin' / f'{step["toolchain"]}-gcc'))['ok']:
             raise Refused(f'This computer cannot run the compiler for {" ".join(computer())}. It was deleted again.')
         new.rename(step['folder'])
     step['installed'] = True

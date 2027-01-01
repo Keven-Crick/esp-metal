@@ -1294,23 +1294,26 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
             "u32 ebm_adc_start(ebm_adc_stream_t *s, u32 pin, u32 range, u32 hz, u32 samples)", "i32 ebm_adc_next(ebm_adc_stream_t *s, i16 *out)",
         ),
         more_signatures=(
-            "void ebm_adc_stop(ebm_adc_stream_t *s)",
+            "void ebm_adc_stop(ebm_adc_stream_t *s)", "int ebm_adc_pull_up(u32 pin, int on)",
         ),
-        quirk="GPIO: S3 1-10, C3 0-4, ESP32 32-39, up to 3.3 V. range 0-3 (widest). Stream (S3, C3): 611-83,333 Hz, 1-256 raw samples per block. "
+        quirk="GPIO: S3 1-10, C3 0-4, ESP32 32-39, max 3.3 V. range 0-3 (widest). S3, C3: stream of 611-83,333 Hz, 1-256 raw samples a block. "
         "ebm_adc_next(): 1 block in out, 0 not yet, -1 samples lost. "
-        "An open pin reads about 1 mV: filters with negative coefficients can go below 0.",
+        "Open pin: 1-29 mV, filters can go below 0. ebm_adc_pull_up(pin, 1) after open or start: raw 4,095.",
         resource_claims={"ADC1": "ebm_adc", "GDMA_CH2": "ebm_adc"},
         pins=YOUR_PINS,
         example="At the top of the header. For a first look without a program of your own, run esp_adc or esp_scope",
-        measured="83,333/s for 10 s, no loss. One reading: 7.3 us S3, 23.7 C3, 8.9 ESP32",
+        measured="83,333/s for 10 s, no loss. One reading: 8 us S3, 24 C3, 9 ESP32",
         performance=(
-            "One reading takes 7.3 us on the S3, 23.7 us on the C3 and 8.9 us on the classic ESP32",
+            "One reading takes 7.3 to 7.7 us on the S3, 23.7 us on the C3 and 8.9 us on the classic ESP32",
             "Without a gap on S3 and C3: 83,333 samples per second for 10 s and none missing, also beside I2S sound and a display",
         ),
         notes=(
             "By Espressif's data sheets, range 3 is good up to 2,900 mV on the S3, 2,500 on the C3 and 2,450 on the classic ESP32.",
             "The millivolts come from the chip's own factory data, as in ESP-IDF. Nobody has compared them with a voltmeter yet.",
-            "An open pin was between 1 and 29 mV on one S3. The small negative values of a filter are right: limit them or bias the input if your application needs that.",
+            "An open pin reads 1 to 29 mV while you keep sampling it, and was up to 427 mV after a pause of 20 ms. The small negative values of a filter are right: limit them "
+            "or bias the input if your application needs that.",
+            "ebm_adc_pull_up(pin, 1) connects the chip's own weak resistor to 3.3 V (S3, C3), so your program can see without a wire that it really measures. ebm_adc_open() and "
+            "ebm_adc_start() take it away again, so call it after them. The top of the range was 3,169 mV on our S3 and 2,869 mV on our C3.",
             "Your program may be two blocks behind at most, or samples are lost.",
             "Open your pins again after ebm_rng_hw_sample() and ebm_dual_spec_capture(), which also use the converter and then switch it off.",
             "Do not add sar_adc_dma.c or the ADC code of live_scope_main.c and mcp_rpc_main.c: these reset the whole GDMA, which also stops a display or I2S sound.",
@@ -1725,7 +1728,7 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
         name="Pictures and sounds from files: PNG or WAV to a C array, or read from flash",
         status="not_implemented",
         doc_ref=_ABSENT,
-        keywords="png bmp jpeg gif wav asset convert converter image2c bitmap spritesheet resource embed load",
+        keywords="png bmp jpeg gif wav asset convert converter image2c bitmap spritesheet resource embed",
         drivers=("png", "jpeg", "assets"),
         missing="Nothing turns a PNG or WAV file into a C array, and no function reads them from flash. Keep them small: they share the memory of your program.",
     ),
@@ -2153,7 +2156,8 @@ GATED_TOOLS: tuple[ToolSpec, ...] = (
     ToolSpec(
         name="firmware_load_ram",
         category="firmware",
-        description="Load a RAM firmware image via --no-stub load-ram (0 flash writes) and restore termios VMIN=1 on Linux.",
+        description="Load a RAM image (0 flash writes) and let it run. Afterwards the port is free for your own script, such as serial.Serial(port, 115200). "
+        "Without MCP: python3 bench/run_image.py PORT IMAGE",
         input_schema=_schema(
             {
                 "port": {
@@ -2176,7 +2180,7 @@ GATED_TOOLS: tuple[ToolSpec, ...] = (
         apps=("mcp_rpc", "starter", "instrument", "split_bank", "pie_dsp_bench", "bringup", "otg_stream", "sdr_dsp_bench", "rf_sense"),
         drivers=("esptool", "serial"),
         guides=("quickstart", "serial-coexistence", "wiring-safety"),
-        keywords=("load", "ram", "load-ram", "no-stub", "esptool", "non-destructive", "volatile", "boot"),
+        keywords=("load", "ram", "load-ram", "no-stub", "esptool", "non-destructive", "volatile", "boot", "script", "python", "serial"),
         safety="ram_only",
     ),
     ToolSpec(

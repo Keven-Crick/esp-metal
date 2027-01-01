@@ -66,6 +66,31 @@ An SDK program falls into the same trap: a full packet of 64 bytes makes the nex
 
 Each figure is from three captures of 5 s that agree within 0.1%. Every frame was checked. The rest of the program was the same.
 
+### ESP-IDF's own driver, with one setting
+
+**A transmit buffer of 61 bytes makes ESP-IDF's driver 3.6 times as fast on the PC of setup A,** without any change to the driver. Its interrupt takes up to 64 bytes out of that buffer at once. If only 61 fit in, it can never send a full packet.
+
+```c
+usb_serial_jtag_driver_config_t config = { .tx_buffer_size = 61, .rx_buffer_size = 256 };
+usb_serial_jtag_driver_install(&config);
+
+/* In a task that does nothing else. Every piece has 61 bytes, also where one record ends and the next begins. */
+usb_serial_jtag_write_bytes(piece, 61, portMAX_DELAY);
+```
+
+With ESP-IDF v6.2.0 on a XIAO ESP32-S3, four recordings of 60 s for each way, two of them with a filter on the other core, and every byte checked:
+
+| Way to send | KB per second | Time left on the core that sends |
+|---|---:|---:|
+| Its driver, transmit buffer of 33 KB | 256 | 94% |
+| Its driver, transmit buffer of 61 bytes | 914 | 52% |
+| An interrupt of your own, 63 bytes per packet | 944 | 91% |
+
+* **Every write has to be as long as the buffer.** After a shorter one, all later pieces lie around its end and take two packets each. In our first try, that halved the speed.
+* **It costs CPU time,** because the task wakes up for every packet.
+* **Why not 63:** the driver loads its bytes more slowly than `ebm_usb_write()`, so the packets were often late. Of 11 sizes from 40 to 63, 61 was the fastest.
+* **We have only tried this on one PC.** Where [full packets cost nothing](#is-63-bytes-ever-slower), it cannot gain anything.
+
 ### Is 63 bytes ever slower?
 
 **Slightly, by about the missing byte, in the cases that we have tested.** One byte less in 64 costs 1.6% if the PC takes the same number of packets either way. Two results fit that: those of an ESP32-C3, and those of an ESP32-C5 when the PC took its packets at a high rate. At its usual, lower rate, the C5 lost nothing. Both boards sent the same data with both sizes, in turns, from RAM, and the PC checked every byte:

@@ -133,8 +133,8 @@ A program for the $tool without an SDK, made from the \`$template\` template. **
 
 1. Build both images: \`make && make TARGET=flash\`. If a tool is missing, \`python3 $here/scripts/doctor.py\` says how to get it. For programs, \`make info\` prints where the image is, its size and its SHA-256 as JSON.
 2. Connect this board and no other: \`PORT=\$(echo /dev/serial/by-id/*); MAC=\$(esptool --port "\$PORT" read-mac | awk '/^(BASE )?MAC:/ {mac = \$NF} END {print mac}')\`.
-3. Run it from RAM, which leaves the flash alone: \`esptool --chip $tool --port "\$PORT" --no-stub --after no-reset load-ram ${image}_ram.bin\`.
-4. $watch
+3. Run it from RAM, which leaves the flash alone: \`esptool --chip $tool --port "\$PORT" --no-stub --after no-reset load-ram ${image}_ram.bin\`. It keeps running, and the port is free again.
+4. $watch Your own script can read the port too: \`serial.Serial(PORT, 115200)\` does not reset the board, as long as it leaves DTR and RTS alone. With a CP2102 USB chip, it should [wait 0.3 s first]($web/bench/README.md#load-an-image-for-a-program-of-your-own).
 5. Back up the flash before you first write to it: \`bash $here/scripts/bench_backup_flash.sh backup "\$PORT" $tool "\$MAC" ../$name-backup\`. The same with \`restore\` puts it back.
 6. Let it start after every reset: \`esptool --chip $tool --port "\$PORT" ${stub}write-flash $offset ${image}_flash.bin\`$trouble.
 EOF

@@ -15,11 +15,11 @@ python3 -m venv ~/.esp-metal/venv && ~/.esp-metal/venv/bin/pip install 'esptool>
 Log out and in again (or restart) so that you may use the serial port. Start every new terminal with:
 
 ```bash
-export PATH="$HOME/.esp-metal/toolchains/xtensa-esp-elf-14.4.0_20261030/bin:$HOME/.esp-metal/venv/bin:$PATH"
+export PATH="$HOME/.esp-metal/venv/bin:$PATH"
 cd ~/esp-metal
 ```
 
-`python3 scripts/doctor.py --chip esp32` then says whether everything is there.
+`python3 scripts/doctor.py --chip esp32` then says whether everything is there. `make` finds the compiler by itself, also the one of PlatformIO.
 
 **2. Write `baremetal/main.c`.** Use an editor or paste this, then make it yours:
 
@@ -66,7 +66,7 @@ bash scripts/bench_backup_flash.sh restore "$PORT" esp32 "$MAC" ~/esp32-backup
 ## Other boards, and your own folder
 
 * **ESP32-S3:** build with `CHIP=s3`, write `esp32s3` for `esp32` in steps 4 to 6, and load `ebm_s3_hello_flash.bin` at `0x0`.
-* **ESP32-C3:** the same with `c3` and `esp32c3`, and in step 1 `--chip c3`, and `riscv32-esp-elf` for `xtensa-esp-elf`.
+* **ESP32-C3:** the same with `c3` and `esp32c3`, and in step 1 `--chip c3`.
 * **Arm Linux:** the same commands.
 * **Not for** boards with secure boot or flash encryption, or the Heltec V4.3, whose own firmware [transmits by itself](RF_EVIDENCE.md#transmit-protection).
 * **Your own folder:** `bash scripts/new_app.sh ~/my-program --chip esp32 --template starter` makes one, with `main.c`, a Makefile and the commands for your chip. Without arguments it lists all templates.
@@ -82,7 +82,7 @@ If the page says that the connection ended, run `stty -F "$PORT" min 1`, or unpl
 * **No port:** many USB cables only charge. On Ubuntu 22.04, `sudo apt remove brltty` frees boards with a CH340 chip.
 * **Several boards with the same port name:** use their names in `/dev/serial/by-path/` for `PORT`.
 * **Backup too slow:** put `ESPTOOL_BAUD=460800` in front of the command. That is up to four times faster, but on some boards with a CP2102 USB chip it stops partway, depending on what the flash contains.
-* **The first lines repeat thousands of times** right after step 5: that is the same USB chip, and it ends after a second or two.
+* **The first lines repeat thousands of times** right after step 5: that is the same USB chip, and it ends after a second or two. A program of your own should [wait 0.3 s first](../bench/README.md#load-an-image-for-a-program-of-your-own).
 * **No connection:** hold the board's BOOT button while esptool says `Connecting`.
 * **Output ends at `TEMP_STOP`:** the chip is too hot, or its temperature sensor gives no usable value.
 

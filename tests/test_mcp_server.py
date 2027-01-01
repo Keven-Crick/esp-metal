@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import fcntl
 import hashlib
+import io
 import json
 import os
 import re
@@ -898,12 +900,12 @@ def _firmware_catalog_build_and_flash_safety_gates() -> None:
         assert not is_err and res["flash_writes"] == 0
 
         # otg_stream takes the serial port away: say so after loading it, and never write it to flash, whatever its name is.
-        assert "port_goes_away" not in res
+        assert "port_goes_away" not in res and "serial.Serial(" in res["port_is_free"]
         otg_ram, otg_renamed = Path(tmp) / "ebm_s3_otg_stream_ram.bin", Path(tmp) / "first.bin"
         otg_ram.write_bytes(_make_rom_v2_image(chip_id=9, mode="ram"))
         otg_renamed.write_bytes(_make_rom_v2_image(chip_id=9, mode="flash") + b"otg_failed")
         is_err, res = call("firmware_load_ram", {"port": port, "bin_path": str(otg_ram), "chip": "esp32s3"})
-        assert not is_err and "not an error" in res["port_goes_away"], res
+        assert not is_err and "not an error" in res["port_goes_away"] and "port_is_free" not in res, res
         calls.clear()
         for image in (otg_ram, otg_renamed):
             is_err, res = call("firmware_flash", {"port": port, "bin_path": str(image), "chip": "esp32s3", "backup_sha256": good_sha, "confirm_flash": True})
@@ -1266,6 +1268,26 @@ def test_port_stays_locked_for_a_whole_firmware_call() -> None:
             os.environ["FAKE_ESPTOOL"] = "ok"
             argv = [sys.executable, "-B", str(ROOT / "bench/one_port_esptool.py"), "--port", port, "--vid", "303a", "--pid", "1001", "--", "read-mac"]
             assert "MAC: aa" in subprocess.run(argv, capture_output=True, text=True, check=True).stdout
+
+            # bench/run_image.py with a port instead of a board file only loads, and the next program gets the port.
+            with mock.patch.object(sys, "path", [str(Path(tmp) / "modules"), str(ROOT / "bench"), *sys.path]):
+                import run_image
+
+                for words, code, says in (
+                    ([str(ram)], 0, "port_is_free"), ([str(flash)], 1, "refused to RAM-load"), ([str(ram), "--flash", "0x0"], 2, "only with a board file"),
+                ):
+                    said = io.StringIO()
+                    with mock.patch.object(sys, "argv", ["run_image.py", port, *words]), contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+                        try:
+                            ended = run_image.main()
+                        except SystemExit as stop:
+                            ended = stop.code
+                    assert ended == code and says in said.getvalue() and _gets_in(port, slave) == free, (words, ended, said.getvalue())
+                holder = os.open(port, os.O_RDWR | os.O_NOCTTY)
+                fcntl.flock(holder, fcntl.LOCK_EX)
+                with mock.patch.object(sys, "argv", ["run_image.py", port, str(ram)]), contextlib.redirect_stdout(io.StringIO()) as said:
+                    assert run_image.main() == 1 and "device_busy" in said.getvalue()
+                os.close(holder)
         finally:
             mcp_server._validate_port_path = validate
             for key, value in old_env.items():

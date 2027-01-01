@@ -134,12 +134,17 @@ static u32 convert_now(u32 channel, u32 range)
     assert(channel < sizeof pin_of);
     const u32 pin = pin_of[channel];
     ++conversions;
+    u32 reading = code[pin];
     assert(!(enabled[pin / 32u] >> pin % 32u & 1u)); /* nobody drives the pin */
 #if defined(S3)
-    assert(*cell(0x60008484u + 4u * pin) == EBM_BIT(19) && *cell(0x60009004u + 4u * pin) == EBM_BIT(12));
+    const u32 pad = *cell(0x60008484u + 4u * pin);
+    if (pad & EBM_BIT(27)) reading = 4095u; /* the chip's own resistor pulls it up */
+    assert((pad & ~EBM_BIT(27)) == EBM_BIT(19) && *cell(0x60009004u + 4u * pin) == EBM_BIT(12));
     assert(*cell(0x60008904u) >> 30 == 3u && *cell(0x6000883cu) >> 29 == 7u && !(*cell(0x60008810u) >> 31));
 #elif defined(C3)
-    assert(*cell(0x60009004u + 4u * pin) == EBM_BIT(12) && *cell(0x6000811cu) >> 30 == 3u && *cell(0x60040000u) >> 27 & 3u);
+    const u32 pad = *cell(0x60009004u + 4u * pin);
+    if (pad & EBM_BIT(8)) reading = 4095u;
+    assert((pad & ~EBM_BIT(8)) == EBM_BIT(12) && *cell(0x6000811cu) >> 30 == 3u && *cell(0x60040000u) >> 27 & 3u);
 #else
     static const struct { u32 reg, set, clear; } pad[8] = {
         { 0x3ff4847cu, 1u << 27, 1u << 19 }, { 0x3ff4847cu, 1u << 26, 1u << 14 }, { 0x3ff4847cu, 1u << 25, 1u << 9 }, { 0x3ff4847cu, 1u << 24, 1u << 4 },
@@ -149,7 +154,6 @@ static u32 convert_now(u32 channel, u32 range)
     assert(*cell(0x3ff48800u) & EBM_BIT(28) && !(*cell(0x3ff488a0u) & 15u) && *cell(0x3ff4880cu) >> 18 == 3u);
 #endif
     assert(range == asked[pin]);
-    u32 reading = code[pin];
 #if defined(S3) || defined(C3)
     assert(bus[7] == 0u && (bus[2] >> 4 & 7u) == REFERENCE); /* nothing connected inside, and the reference of this chip */
     reading += truth[range] - ((bus[1] & 15u) << 8 | bus[0]);
@@ -490,6 +494,27 @@ static void test_adc(void)
 }
 
 #if defined(S3) || defined(C3)
+/* With its pull-up, an open pin reads high, and its neighbour stays as it was. A pin that cannot do it changes nothing. */
+static void test_pull_up(void)
+{
+    static u8 before[sizeof cells];
+    for (u32 pin = 0u; pin < 70u; ++pin) {
+        const u8 *const at = memchr(pin_of, (int)pin, sizeof pin_of);
+        if (!at) {
+            memcpy(before, cells, sizeof cells);
+            assert(!ebm_adc_pull_up(pin, 1) && !ebm_adc_pull_up(pin, 0) && !memcmp(before, cells, sizeof cells));
+            continue;
+        }
+        const u32 next = pin_of[(u32)(at - pin_of + 1) % sizeof pin_of];
+        code[pin] = 3u;
+        code[next] = 5u;
+        assert(open_as(pin, 3u) && open_as(next, 3u) && ebm_adc_read(pin) == 3);
+        assert(ebm_adc_pull_up(pin, 1) && ebm_adc_read(pin) == 4095 && ebm_adc_read(next) == 5);
+        assert(ebm_adc_pull_up(pin, 1) && ebm_adc_pull_up(pin, 0) && ebm_adc_read(pin) == 3);
+        assert(ebm_adc_pull_up(pin, 1) && open_as(pin, 3u) && ebm_adc_read(pin) == 3); /* opening it takes the resistor away */
+    }
+}
+
 static void test_stream(void)
 {
     static i16 x[EBM_ADC_BLOCK];
@@ -533,6 +558,7 @@ int main(void)
     test_pwm();
     test_adc();
 #if defined(S3) || defined(C3)
+    test_pull_up();
     test_stream();
 #endif
     const u32 pin = pin_of[4]; /* changes sides, and back */

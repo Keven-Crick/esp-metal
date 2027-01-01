@@ -28,12 +28,13 @@
 /* Makes the pin an analog input without pulls, and switches the converter on. Each pin has a range of its own, 0 to 3. Returns 0 if this pin
  * cannot do it, or while samples without a gap are being taken. Open your pins again after ebm_rng_hw_sample() and ebm_dual_spec_capture():
  * these also use the converter, and then switch it off.
- * With nothing connected, a pin reads close to 0: mostly about 1 mV, and up to 29 mV on one S3. A filter with negative coefficients can then give
- * small negative results, unless your program limits them or you bias the input. */
+ * With nothing connected, a pin reads close to 0 while you keep sampling it: mostly 1 or 2 mV, and up to 29 mV on one S3. After a pause of 20 ms
+ * it was up to 427 mV. Near 0, a filter with negative coefficients can give small negative results, unless your program limits them or you bias
+ * the input. */
 int ebm_adc_open(u32 pin, u32 range);
 
-/* One reading, 0 to 4,095. It takes 7 us on the S3, 9 us on the classic ESP32 and 24 us on the C3, and twice that after another pin. -1 if the
- * pin is not open, if samples without a gap are being taken, or if the converter does not answer. */
+/* One reading, 0 to 4,095. It takes 7 to 8 us on the S3, 9 us on the classic ESP32 and 24 us on the C3, and twice that after another pin. -1 if
+ * the pin is not open, if samples without a gap are being taken, or if the converter does not answer. */
 i32 ebm_adc_read(u32 pin);
 
 /* The mean of 1 to 65,535 readings in millivolts, or -1 as above. The chip's own factory measurements are used for that. -1 also if an S3 or
@@ -44,6 +45,29 @@ i32 ebm_adc_read_mv(u32 pin, u32 times);
 i32 ebm_adc_to_mv(u32 pin, u32 reading);
 
 #if defined(S3) || defined(C3)
+/* Connects the chip's own weak resistor between a pin and 3.3 V, or takes it away again. So your program can see without any wire that it really
+ * measures. With nothing connected to GPIO4:
+ *
+ *     ebm_adc_open(4, 3);
+ *     ebm_adc_pull_up(4, 1); delay_us(1000);    now the top of the range: raw 4,095, which was 3,169 mV on our S3 and 2,869 mV on our C3
+ *     ebm_adc_pull_up(4, 0);                    keep reading: after 1,250 samples it was back at 1 or 2 mV
+ *
+ * It also works while samples without a gap are being taken. Call it after ebm_adc_open() or ebm_adc_start(): both take the resistor away.
+ * Returns 0 if this pin cannot do it. */
+static inline int ebm_adc_pull_up(u32 pin, int on)
+{
+#if defined(S3)
+    if (pin - 1u >= 10u) return 0;
+    const u32 pad = 0x60008484u + 4u * pin, pull = EBM_BIT(27); /* an open pin belongs to the low-power part, with resistors of its own */
+#else
+    if (pin >= 5u) return 0;
+    const u32 pad = 0x60009004u + 4u * pin, pull = EBM_BIT(8);
+#endif
+    EBM_REG(pad) = (EBM_REG(pad) & ~pull) | (on ? pull : 0u);
+    ebm_memw();
+    return 1;
+}
+
 /* Samples without a gap. DMA collects them in four blocks, in a circle, and your program fetches one after the other:
  *
  *     static ebm_adc_stream_t adc;              internal RAM, 4 KiB

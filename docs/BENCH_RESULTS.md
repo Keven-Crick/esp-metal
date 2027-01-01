@@ -321,7 +321,69 @@ One XIAO ESP32-S3 at 240 MHz. One RAM run and two flash boots after a hard reset
 | Squared magnitude of 512 complex samples | 8.05 cycles per sample | 2.21 | `3.6x` |
 | Window over 1,024 samples | 16.03 cycles per sample | 0.673 | `23.8x` |
 
-Both versions give the same results bit for bit, also at the limits of the number range, and a changed input value is noticed. "Plain C" is the reference in `dsp/pie_kernels_c99.c`, built with `-O2` into the same image. There is no comparison with Espressif's esp-dsp library.
+Both versions give the same results bit for bit, also at the limits of the number range, and a changed input value is noticed. "Plain C" is the reference in `dsp/pie_kernels_c99.c`, built with `-O2` into the same image. Espressif's esp-dsp library is about as fast with the FIR filter, [if it is tuned well](#a-filter-and-usb-for-60-s-beside-esp-idf-l3).
+
+## A filter and USB for 60 s, beside ESP-IDF (L3)
+
+Two programs make the same 16-bit samples, filter them with the same 64 taps and send every result to the PC for 60 s. One uses esp-metal v0.2.0, the other ESP-IDF v6.2.0 with esp-dsp 1.8.2 and `esp_tinyusb` 3.0.1. To test USB alone, they also sent the samples without the filter.
+
+**The PC calculated every sample again, and none was wrong or missing:** not in the 12 recordings with the filter (302,567,424 samples), and not in the 12 of USB alone (302,605,312 samples).
+
+**If ESP-IDF is tuned well, esp-metal is about even with it:**
+
+| | esp-metal | ESP-IDF, tuned | ESP-IDF, usual way |
+|---|---:|---:|---:|
+| Filter alone on one core, cycles per sample | 62.6 | 60.7 | 84.4 |
+| Filter alone on both cores | 31.4 | 31.7 | 44.3 |
+| Filter and USB Serial/JTAG, samples per second | 467,742 | 452,682 with its own driver, 467,373 with an interrupt of our own | 126,762 |
+| Filter and USB OTG, samples per second | 507,044 | 477,222 with TinyUSB | not measured |
+| Time left on the core that filters | 82 to 84% | 84% | 90%, with a quarter of the samples |
+| Time left on the core that sends, Serial/JTAG | 93% | 52% with its own driver, 91% with our interrupt | 94% |
+| Time left on the core that sends, OTG | 79% | 99% | not measured |
+| Image, Serial/JTAG and OTG | 12,800 and 16,096 bytes | 84,464 and 105,984 bytes | not measured |
+| RAM with stacks and heap, Serial/JTAG and OTG | 80 and 92 KB | about 168 and 193 KB | not measured |
+| Build from scratch, and after a change in one file | 1.0 and 1.0 s | 28 and 3.2 s | not measured |
+
+* **"Time left" means more with ESP-IDF.** Other tasks can use it right away. In esp-metal the core waits in a loop, and your program has to do its other work there by itself. TinyUSB leaves 99%, because DMA moves its data.
+* **The usual way** is one call of esp-dsp and ESP-IDF's own USB driver with a large buffer. Its filter figures already have the better place in memory from the list below. With ordinary static arrays, an earlier build needed 114 cycles per sample.
+* **Build times** are the middle ones of five, in turns, on another Linux computer with 12 cores that had other work to do as well. ESP-IDF builds on all cores, esp-metal on one.
+
+What we changed for the tuned version:
+
+1. **Filter:** esp-dsp is fastest when it calculates only every 16th sample. So 16 such filters take turns.
+2. **Memory:** the buffers come from the heap, and each core has its own 64 KB block. Static arrays begin right behind the program, in the same block of SRAM, and then the two wait for each other. That alone made the filter 40% slower.
+3. **USB Serial/JTAG:** a transmit buffer of 61 bytes, [explained here](USB_THROUGHPUT.md#esp-idfs-own-driver-with-one-setting).
+4. **USB OTG:** TinyUSB sends 8 KB at a time. With 12, 16 and 32 KB it stopped right after the start.
+
+What this does not show:
+
+* **Other boards and PCs.** It was one XIAO ESP32-S3 at 240 MHz on one Linux PC with an AMD 500 series USB controller. A second board of the same kind, on the same PC, gave about the same figures. Only OTG was a bit slower, with 1,012 instead of 1,024 KB per second. Elsewhere, ESP-IDF's driver [can lose less or nothing](USB_THROUGHPUT.md#is-63-bytes-ever-slower).
+* **A live signal.** The samples come from a generator that can wait. Over Serial/JTAG, this PC once did not collect anything for 71 ms. Nothing was lost, but an ADC at the same rate would have needed a buffer of 66 KB.
+* **Differences of 1 to 3%.** From one build to the next, the filter with esp-dsp moved by 4%, depending on where the code ended up.
+* **What the compilers add.** Each side had its own, GCC 14.4.0 and 16.1.0, both with `-O2`.
+* **Something to run yourself.** The two programs are not in this repository.
+
+## Two coding agents and one task (v0.2.0)
+
+Two agents with the same model got the same task for a XIAO ESP32-S3: sample a pin 50,000 times per second in millivolts, filter that with 32 taps, run PWM on another pin, and send everything to the PC for 10 s without a loss. A had ESP-IDF, PlatformIO and Python. B had these too, and the archive of v0.2.0 with its MCP server. **Both passed the check on the real board.**
+
+| | A | B, with esp-metal |
+|---|---:|---:|
+| Input tokens, new ones | 99,269 | 85,115 |
+| Input tokens, with those from the cache | 1,049,739 | 364,452 |
+| Output tokens | 37,328 | 14,688 |
+| Requests | 18 | 17 |
+| From the start to the passed check | 466 s | 235 s |
+| Builds, and how many failed | 5, 1 | 2, 1 |
+| Runs on the board | 4 | 1 |
+| Program | 132,112 bytes | 10,768 bytes |
+| Clean build | 17.5 s | 0.67 s |
+
+**This does not show that esp-metal saves tokens.** It is one run each. In an earlier pair, with the same task but two checks fewer, it was the other way round: A needed 44,248 new input tokens, and B 95,585. Our goal was to halve that for B. It became 11% less, and even that can be chance: between two earlier pairs, B had changed by 13%.
+
+* **Why A needed four runs:** with a program in RAM, ESP-IDF leaves its source of random numbers on, and that pulls the pins of the ADC to about 1.1 V. This A looked for the reason and called `bootloader_random_disable()`. In the earlier pair, the readings of A were wrong for the same reason, but our check missed it. So that A never had to solve this. With a program in flash, it might not come up at all, but nobody has tried that.
+* **What held B up:** it read long files to find three things that are now a call or a command: [a pull-up for an ADC pin](../baremetal/drivers/ebm_adc.h), [loading a program for your own script](../bench/README.md#load-an-image-for-a-program-of-your-own), and a compiler that was installed but not on the `PATH`. Nobody has measured yet what that saves.
+* **The times depend on the model's service, too.** A waited 79 s for its first answer, and one request of B was repeated after 23 s.
 
 ## Software radio with a computed signal (`sdr_dsp_bench`, L3 and L4)
 
@@ -409,18 +471,21 @@ The images that `scripts/new_app.sh` and `make` give for `game_2d`, `gfx_display
 
 | Image | SHA-256 | Checks |
 |---|---|---:|
-| `adc_pwm_main`, S3 | `9187b92e5743d05fc61a808639d2e6bc0da215a38e43679a27479981a697c924` | 53 |
-| `adc_pwm_main`, C3 | `ac9529f378370f6a78522fa81a7c36295ddc54707b7b4eeabdbe4243138203e8` | 46 |
+| `adc_pwm_main`, S3 | `bc19910b849396c58c2bd43fb0954b272e7196b38932e9aee69d098b59ed229f` | 65 |
+| `adc_pwm_main`, C3 | `da276a6d84daa1f23061a208ef3f83151868a79593b76b9fe8afadba36aca1f5` | 53 |
 | `adc_pwm_main`, ESP32 | `991de446d9c038f82c5293b91404d545d0e051066e4c2e8f5154c68bbeaf6ba2` | 37 |
 
 | | ESP32-S3 | ESP32-C3 | Classic ESP32 |
 |---|---|---|---|
-| Time for one reading | 7.3 us | 23.7 us | 8.9 us |
-| How far 1,000 raw readings of one voltage are apart | 17 | 11 | 8 |
-| One voltage in range 2 and in range 3 | 1,464 and 1,454 mV | 1,508 and 1,510 mV | 1,426 and 1,432 mV |
+| Time for one reading | 7.7 us, and 7.3 us in an earlier build | 23.7 us | 8.9 us |
+| How far 1,000 raw readings of one voltage are apart | 18 | 12 | 8 |
+| One voltage in range 2 and in range 3 | 1,480 and 1,468 mV | 1,509 and 1,510 mV | 1,426 and 1,432 mV |
+| An open pin with `ebm_adc_pull_up()` | 3,169 mV, the top of its range | 2,869 mV, the top of its range | not on this chip |
 | Samples without a gap, in 10 s | 833,280, none missing | 833,280, none missing | not on this chip |
 
 * **The right pin is read.** The chip's own weak resistors pulled one pin after the other to 3.3 V, and all others to 0 V. Each time, only that pin read high. That covers GPIO1 to 10 on the S3, GPIO0 to 4 on the C3, and GPIO32 and 33 on the classic ESP32. Its GPIO34 to 39 have no such resistors. Left open, they read 0 to 22, which does not show whether they are the right pins.
+* **The pull-up shows without a wire that the ADC really measures.** With `ebm_adc_pull_up()`, every analog pin of S3 and C3 went to the top of the range, and already the first reading was high. It was the same during samples without a gap. There, a pull-up from before `ebm_adc_start()` had no effect, because that takes the resistor away.
+* **An open pin has no voltage of its own.** It read 1 or 2 mV while the program kept sampling it, and 237 to 427 mV after a pause of 20 ms. When the pull-up was switched off and the program kept reading, the pin fell below 1,000 of 4,095 within 3.3 ms. After 1,250 samples without a gap, it was back at 1 or 2 mV.
 * **No sample is missing.** The resistors moved the pin at random moments, timed by the CPU, and each step showed up at the sample that belongs to its time: 6,391 steps on the S3 and 6,432 on the C3 at 83,333 samples per second, and more at 50,000, 1,000 and 611. It was the same for 4 seconds beside I2S sound and pictures for an SPI display, and these two had no error either. A program that came too late was told so, and could start again.
 * **PWM has the right frequency and duty.** The program watched the pins with the CPU's clock. From 10 to 200,000 Hz, the frequency was the one that `ebm_pwm_start()` returns, and the mean pulse was at most 30 ns off. 1 and 10 MHz were right as well. So were servo pulses of 1, 1.5 and 2 ms, and all channels at once with four frequencies.
 * **A change comes with the next period, without a glitch.** For 2,000 periods, the duty jumped at random moments: 2,005 times on the S3, 2,025 on the C3 and 677 on the classic ESP32. Every pulse was complete, and had the duty that was set last before it began. Only changes in the last 2 us before a pulse were left out of this check.

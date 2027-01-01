@@ -19,6 +19,18 @@ esptool is run so that it sees only that one port.
 
 **A board whose own firmware transmits** must not find that firmware after a test, or after a power loss. Add `silent_image` and `silent_image_sha256` to its board file. That image then takes the bootloader's place whenever the board is put back, and the rest of stock stays where it is.
 
+## Load an image for a program of your own
+
+This needs no board file, only the port:
+
+```sh
+python3 -B bench/run_image.py "$PORT" my-app/build/ebm_s3_starter_ram.bin && python3 my_check.py "$PORT"
+```
+
+The image goes into RAM and keeps running, and the flash stays as it is. Afterwards the port is free. Your program can open it as usual, with `serial.Serial(PORT, 115200)`. That does not reset the board, as long as your program leaves DTR and RTS alone. It is the same loader as in the [MCP server](../docs/MCP.md): it refuses a port that another program uses, an image for flash and one for another chip. Call it with the Python that has esptool.
+
+**On a board with a CP2102 USB chip,** let your program wait 0.3 s after it has opened the port, and then call `reset_input_buffer()`. Otherwise, the same line can come thousands of times first. With our classic ESP32 and 20 lines per second, that happened in 4 of 20 openings, and in none of 20 with the wait. The repeats ended 0.19 s after opening at the latest. `reset_input_buffer()` without the wait did not help.
+
 ## Run an image and keep everything it prints
 
 ```sh

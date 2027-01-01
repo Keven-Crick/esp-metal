@@ -2,7 +2,7 @@
 
 C99 and assembly to reuse in the ESP32 firmware you write for your user: no Arduino, ESP-IDF, RTOS, libc, libgcc or ROM calls.
 
-Run commands from this folder. `python3 scripts/doctor.py` says what is missing, and `--install-toolchain` gets the compiler.
+Run commands from this folder. `python3 scripts/doctor.py` says what is missing. `--install-toolchain` gets the compiler.
 
 ## 1. Look it up
 
@@ -22,7 +22,7 @@ bash scripts/new_app.sh ../my-app --chip s3 --template starter --drivers adc,pwm
 
 ## 3. Check it, from RAM first
 
-`../my-app/README.md` has your chip's commands. Load into RAM first: that leaves the flash alone, and a reset brings the board's own firmware back. **Write flash only if your user wants it, after [a backup](SKILL.md#backup-first).** Never write a `_ram.bin` to flash.
+`../my-app/README.md` has your chip's commands. `python3 bench/run_image.py "$PORT" IMAGE` loads into RAM, then your script can read the port. A reset brings the board's own firmware back. **Write flash only if your user wants it, after [a backup](SKILL.md#backup-first).** Never write a `_ram.bin` to flash.
 
 | `CHIP` | `esptool --chip` | Flash offset | Has run on a board |
 |---|---|---|---|
@@ -43,7 +43,7 @@ bash scripts/new_app.sh ../my-app --chip s3 --template starter --drivers adc,pwm
 * **Timer TG0/T0** serves `ebm_irq.h`, `irq_start()`, `radio/rx_timing.h` and the classic ESP32's DAC: use only one.
 * **ADC:** above 83,333 samples per second, S3 and C3 can repeat or skip some without an error. [ebm_adc.h](baremetal/drivers/ebm_adc.h) stays below.
 * **S3, from RAM:** GPIO38 to 40 start as outputs. To read one, see `gpio_hal.h`.
-* **S3 with 8 MiB of PSRAM:** `ebm_opi_safe_handoff()` before you stop, or other firmware can fail until the power has been off.
+* **S3 with 8 MiB of PSRAM:** `ebm_opi_safe_handoff()` before you stop, or other firmware can fail until a power-off.
 * **Classic ESP32:** two busy cores wait for each other if their code shares a memory bank: use [EBM_SRAM0](baremetal/core/split_bank.h). GPIO26, GPIO33 and others ignore the pull-up of `gpio_hal.h`: use a resistor.
 * **A C5 that no longer starts from flash** has a [stuck bus](bench/README.md#when-an-esp32-c5-stops-starting-from-flash): `esptool --chip esp32c5 --port "$PORT" --no-stub --after watchdog-reset read-mac`
 * **A [Heltec V4.3](boards/heltec_wifi_lora_32_v4_3_s3r2.json) transmits by itself** near 868 MHz, licensed in the US, when its own firmware starts. Keep `APP=heltec_park` in its flash.
@@ -58,7 +58,7 @@ claude mcp add esp-metal -- python3 -B "$PWD/host/mcp_server.py"
 
 [Codex, Cursor and others](docs/MCP.md#10-line-client-setup). `board_status()` lists boards, `run()` builds, loads, backs up, flashes and measures. Its `esp_*` tools need `mcp_rpc` on the board (S3, C3, ESP32). Ask your user before `firmware_flash`, and if a port is `device_busy`: never stop the program that has it.
 
-For parts and wiring, attach [Hardwire](https://github.com/Keven-Crick/hardwire) as a second server.
+For parts and wiring, also attach [Hardwire](https://github.com/Keven-Crick/hardwire).
 
 ## If you change esp-metal itself
 

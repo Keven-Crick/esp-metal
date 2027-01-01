@@ -4,10 +4,16 @@
 
   run_image.py BOARD.json IMAGE.bin --out DIR --name NAME                        from RAM, flash is not written
   run_image.py BOARD.json IMAGE.bin --out DIR --name NAME --flash 0x1000 --boots 2   from flash, then restore it
+  run_image.py PORT IMAGE.bin && python3 my_check.py PORT                        only load it, for a program of your own
 
-The port stays open from before the image starts, so its first lines are not lost. A run ends at the line DONE or
-DONE=..., at the text given with --until for images that never end, or at --timeout. After a run from RAM the chip
-checksums its whole flash, which has to be the same as before. At the end the board restarts from its own flash.
+With a port in place of the board file, the image goes into RAM and keeps running. Nobody else gets the port meanwhile.
+Afterwards it is free, and your program can open it as usual. It only has to leave DTR and RTS alone: they can reset the
+board. With a CP2102 USB chip, it should wait 0.3 s and then call reset_input_buffer(): see README.md in this folder.
+
+With a board file, the port stays open from before the image starts, so its first lines are not lost. A run ends at the
+line DONE or DONE=..., at the text given with --until for images that never end, or at --timeout. After a run from RAM the
+chip checksums its whole flash, which has to be the same as before. At the end the board restarts from its own flash.
+Programs such as firmware/adc_pwm_main.c judge themselves in a line ok=. If it says 0, the run has failed.
 
 An ESP32-S3 or ESP32-C3 starts every run at the core voltage it has after power-up, not at the one its own firmware
 left behind.
@@ -27,11 +33,15 @@ import sys
 import time
 from pathlib import Path
 
-import serial
+try:
+    import serial
+except ModuleNotFoundError:
+    sys.exit(f"{sys.executable} has no pyserial. Use a Python that has it. This says how to get it: python3 {Path(__file__).resolve().parents[1] / 'scripts' / 'doctor.py'}")
 
 from board import KEEP, Board, Refused, say, sha256, utc
 
 DONE = re.compile(rb"DONE(=[0-9a-f]+)?\r?\n\Z")  # always the last output; it can follow a binary packet without a line break
+VERDICT = re.compile(rb"(?m)^ok=([0-9a-f]+)\r?$")
 WAITS = re.compile(rb"EBM1\x01")  # the board waits for a confirmation after each of these
 WAITS_LINES = re.compile(rb"EBM1\x01|(?:REG sys|CAP active|BENCH scalar)=[^\n]*\n")  # a line can follow a packet without a line break
 S3_PAD_HOLD = "0x600080d8"
@@ -62,7 +72,9 @@ def record(port, path, timeout_s, waits, end_mark):
                 port.write(b"\x06")
     finally:
         path.write_bytes(data)  # also if the board is gone: its last line shows how far it came
-    return {"at": utc(), "bytes": len(data), "done": bool(end_mark.search(data)), "left_usb": not there, "sha256": sha256(path)}
+    verdict = VERDICT.findall(data)
+    return {"at": utc(), "bytes": len(data), "done": bool(end_mark.search(data)), "passed": bool(int(verdict[-1], 16)) if verdict else None,
+            "left_usb": not there, "sha256": sha256(path)}
 
 
 def record_stream(port, path, timeout_s):
@@ -82,12 +94,25 @@ def record_stream(port, path, timeout_s):
     return {"at": utc(), "bytes": len(data), "done": bool(DONE.search(data)), "left_usb": not there, "sha256": sha256(path)}
 
 
+def only_load(port, image):
+    """Without a board file. The loader of the MCP server compares port, image and chip, locks the port and lets go of it again."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "host"))
+    from mcp_catalog import ESPTOOL_CHIPS, ROM_CHIP_IDS
+    from mcp_server import EspMcpServer
+
+    head = Path(image).read_bytes()[:14] if Path(image).is_file() else b""
+    chip = next((name for name in ESPTOOL_CHIPS if ROM_CHIP_IDS[name] == int.from_bytes(head[12:], "little")), "esp32")
+    result = EspMcpServer()._exec_firmware("firmware_load_ram", {"port": port, "bin_path": image, "chip": chip})
+    print(json.dumps(result, indent=2))
+    return 0 if result["ok"] else 1
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("board")
+    ap.add_argument("board", metavar="BOARD.json or PORT")
     ap.add_argument("image")
-    ap.add_argument("--out", required=True)
-    ap.add_argument("--name", required=True)
+    ap.add_argument("--out")
+    ap.add_argument("--name")
     ap.add_argument("--flash", metavar="OFFSET")
     ap.add_argument("--boots", type=int, default=2)
     ap.add_argument("--timeout", type=float, default=60)
@@ -96,6 +121,12 @@ def main():
     ap.add_argument("--until", metavar="REGEX")
     ap.add_argument("--hold", metavar="BITS")
     args = ap.parse_args()
+    if not args.board.endswith(".json"):
+        if options := [f"--{name}" for name, value in vars(args).items() if name not in ("board", "image") and value != ap.get_default(name)]:
+            ap.error(f"{', '.join(options)}: only with a board file. With a port, the image is only loaded into RAM")
+        return only_load(args.board, args.image)
+    if not (args.out and args.name):
+        ap.error("with a board file, --out and --name are needed")
     os.umask(0o077)
     out = Path(args.out)
     board, end_mark = Board(args.board, out), re.compile(args.until.encode()) if args.until else DONE
@@ -140,7 +171,7 @@ def main():
                     result["restore"] = board.restore()
                 else:
                     board.restart()
-        result["ok"] = bool(result["runs"]) and all(r["done"] for r in result["runs"]) and result.get("restore", {}).get("restored", True)
+        result["ok"] = bool(result["runs"]) and all(r["done"] and r.get("passed") is not False for r in result["runs"]) and result.get("restore", {}).get("restored", True)
     except (Refused, RuntimeError, serial.SerialException) as err:
         result.update(ok=False, error=str(err))
     result["finished"] = utc()

@@ -209,6 +209,31 @@ def check_doctor(tmp):
     assert run(shutil.which('xtensa-esp-elf-gcc', path=path), '--version').returncode == 0
 
 
+def check_compiler(project, tmp):
+    """Without a compiler on the PATH, the build finds the one from doctor.py or from PlatformIO, and doctor.py says the same. Without any, make says
+    how to get one. If both are there, it takes the one from doctor.py: here, PlatformIO's is only a file that fails."""
+    compilers = Path(shutil.which('xtensa-esp32s3-elf-gcc')).resolve().parents[1]
+    path = os.pathsep.join(p for p in os.environ['PATH'].split(os.pathsep) if not list(Path(p or '.').glob('*-elf-gcc')))
+    image, mine, theirs = 'build/ebm_s3_starter_ram.bin', '.esp-metal/toolchains/xtensa-esp-elf-1', '.platformio/packages/toolchain-xtensa-esp-elf'
+    for home, places in (('none', {}), ('theirs', {theirs: compilers}), ('both', {mine: compilers, theirs: tmp / 'broken'})):
+        copy = tmp / home / 'project'
+        shutil.copytree(project, copy, ignore=shutil.ignore_patterns('build'))
+        for place, folder in places.items():
+            (tmp / home / place).parent.mkdir(parents=True)
+            (tmp / home / place).symlink_to(folder)
+        if not (tmp / 'broken').exists():
+            (tmp / 'broken' / 'bin').mkdir(parents=True)
+            (tmp / 'broken/bin/xtensa-esp32s3-elf-gcc').symlink_to(shutil.which('false'))
+        env = {**os.environ, 'PATH': path, 'HOME': str(tmp / home), 'EBM_ROOT': str(ROOT)}
+        built = run('make', '-C', copy, env=env)
+        report = json.loads(run(sys.executable, '-B', ROOT / 'scripts/doctor.py', '--json', '--chip', 's3', env=env).stdout)
+        if places:
+            assert built.returncode == 0 and (copy / image).read_bytes() == (project / image).read_bytes(), built.stdout
+            assert report['build'] == ['s3'], report
+        else:
+            assert built.returncode and 'scripts/doctor.py --install-toolchain --chip s3' in built.stdout and report['build'] == [], (built.stdout, report)
+
+
 def check_package(tmp):
     """The MCP server that pip installs from this folder has the same files, gives the same answers and can build."""
     source = tmp / 'esp-metal'
@@ -243,7 +268,7 @@ with tempfile.TemporaryDirectory(prefix='new_app_') as tmp, ThreadPoolExecutor(o
     for pair, project in zip(pairs, PROJECTS):
         check(*pair, *project)
     check_refusals(pairs[0][0])
-    for part, *arguments in ((check_moved, pairs[0][0]), (check_without_git,), (check_drivers,), (check_doctor,), (check_package,)):
+    for part, *arguments in ((check_moved, pairs[0][0]), (check_without_git,), (check_drivers,), (check_doctor,), (check_compiler, pairs[0][0]), (check_package,)):
         folder = Path(tmp, part.__name__)
         folder.mkdir()
         part(*arguments, folder)

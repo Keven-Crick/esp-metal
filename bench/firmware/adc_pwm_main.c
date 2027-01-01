@@ -337,6 +337,64 @@ static void test_pins(void)
     judge(!(held & (held - 1u)));
 }
 
+#if !defined(LX6)
+/* How many microseconds it takes until a pin reads high, or low. At most 100 ms. */
+static u32 until(u32 pin, int high)
+{
+    const u32 begin = cycles();
+    u32 us = 0u;
+    while (us < 100000u) {
+        const i32 reading = ebm_adc_read(pin);
+        us = (cycles() - begin) / CPU_MHZ;
+        if (high ? reading >= 3500 : reading >= 0 && reading <= 1000) break;
+    }
+    return us;
+}
+
+/* ebm_adc_pull_up() lifts an open pin to the top of the range and lets it fall again. So does opening it once more. An open pin has no voltage of its
+ * own: it rises a little by itself, and each reading takes some of that away. So this also shows it after a pause and after many readings. */
+static void test_pull_up(void)
+{
+    u32 tried = 0u;
+    for (u32 i = 0u; i < sizeof in; ++i) {
+        const u32 pin = in[i];
+        int right = ebm_adc_open(pin, 3u);
+        const i32 top = ebm_adc_to_mv(pin, 4095u);
+        delay_us(20000u);
+        const i32 paused = ebm_adc_read_mv(pin, 16u);
+        for (u32 k = 0u; k < 1000u; ++k) (void)ebm_adc_read(pin);
+        const i32 sampled = ebm_adc_read_mv(pin, 16u);
+        text("adc pull_up");
+        say("pin", pin);
+        say("open_after_20_ms_mv", (u32)paused);
+        say("open_after_1000_readings_mv", (u32)sampled);
+        if (sampled > 1000) {
+            text(" held_by_the_board");
+            newline();
+            continue;
+        }
+        ++tried;
+        right &= ebm_adc_pull_up(pin, 1);
+        const u32 rise = until(pin, 1);
+        delay_us(1000u);
+        const i32 up = ebm_adc_read_mv(pin, 16u);
+        right &= ebm_adc_pull_up(pin, 0);
+        const u32 fall = until(pin, 0);
+        delay_us(1000u);
+        const i32 off = ebm_adc_read_mv(pin, 16u);
+        right &= ebm_adc_pull_up(pin, 1) && ebm_adc_open(pin, 3u) && until(pin, 0) < 100000u;
+        say("up_mv", (u32)up);
+        say("after_us", rise);
+        say("off_mv", (u32)off);
+        say("after_us", fall);
+        judge(right && up >= top - 50 && paused < 1000 && off >= 0 && off < 1000 && rise < 100000u && fall < 100000u);
+    }
+    text("adc pull_up");
+    say("pins", tried);
+    judge(tried + 1u >= sizeof in && !ebm_adc_pull_up(SCK, 1)); /* this one is not an analog pin */
+}
+#endif
+
 /* Each range has to show the same voltage, or its end if that is lower. */
 static void test_ranges(void)
 {
@@ -457,9 +515,33 @@ static void steps(u32 hz, u32 samples, u32 ms, int busy)
     judge(got >= 0 && blocks == want && found >= 5u && made - found < 20u && (u32)(latest - first) < each + each / 3u);
 }
 
+/* ebm_adc_pull_up() works here as well, but only after ebm_adc_start(). That opens the pin, so a resistor from before is gone. */
+static void pull_up_in_a_stream(void)
+{
+    const u32 pin = in[0];
+    i32 seen[3] = { 0, 4095, 0 }; /* the highest sample before, the lowest one with the resistor, and the highest one after that */
+    int right = ebm_adc_open(pin, 3u) && ebm_adc_pull_up(pin, 1) && ebm_adc_start(&adc, pin, 3u, 50000u, 250u);
+    for (u32 block = 0u; right && block < 30u;) {
+        const i32 got = ebm_adc_next(&adc, x);
+        right = got >= 0;
+        if (got <= 0) continue;
+        const u32 part = block / 10u;
+        for (u32 i = 0u; block % 10u >= 5u && i < 250u; ++i) /* a block takes 5 ms. The first five are for the voltage to settle */
+            if (part == 1u ? x[i] < seen[part] : x[i] > seen[part]) seen[part] = x[i];
+        if (++block % 10u == 0u) right = ebm_adc_pull_up(pin, block == 10u);
+    }
+    ebm_adc_stop(&adc);
+    text("stream pull_up");
+    say("before_at_most_mv", (u32)ebm_adc_to_mv(pin, (u32)seen[0]));
+    say("on_at_least_mv", (u32)ebm_adc_to_mv(pin, (u32)seen[1]));
+    say("off_at_most_mv", (u32)ebm_adc_to_mv(pin, (u32)seen[2]));
+    judge(right && seen[0] < 1000 && seen[1] >= 3500 && seen[2] < 1000);
+}
+
 static void test_stream(void)
 {
     const u32 pin = in[0];
+    pull_up_in_a_stream();
     steps(83333u, 256u, 10000u, 0);
     steps(50000u, 64u, 2000u, 0);
     steps(1000u, 16u, 2000u, 0);
@@ -517,6 +599,9 @@ int main(void)
     }
     test_pwm();
     test_pins();
+#if !defined(LX6)
+    test_pull_up();
+#endif
     test_ranges();
 #if !defined(LX6)
     test_stream();

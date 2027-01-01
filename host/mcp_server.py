@@ -1288,7 +1288,9 @@ class EspMcpServer:
                 "exit_code": proc.returncode,
                 "message": f"esptool failed with exit code {proc.returncode}",
                 "detail": combined.strip()[-1000:],
-                "hint": "Check chip type, cable/reset path, and esptool installation.",
+                "hint": f"{sys.executable} has no esptool. Use a Python that has it. This says how to get it: python3 {self.repo_root / 'scripts' / 'doctor.py'}"
+                if re.search("No module named '(esptool|serial)", combined)
+                else "Check chip type, cable/reset path, and esptool installation.",
             }, None
 
         found_mac_m = _MAC_RE.search(combined)
@@ -1360,15 +1362,15 @@ class EspMcpServer:
                 "hint": "Check host CPU load and retry.",
             }
         except OSError as exc:
-            return {**failed, "message": f"failed to invoke make: {exc}", "hint": "Ensure GNU Make and Espressif GCC 14.4.0 are on PATH."}
+            return {**failed, "message": f"failed to invoke make: {exc}", "hint": "Ensure GNU Make is on PATH."}
         if proc.returncode == 0:
             return None
         output = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
         errors = [line for line in output.splitlines() if re.search(r": (fatal )?error: |undefined reference to|multiple definition of", line)]
         if errors:
             hint = "Correct these lines and build again."
-        elif re.search(r"not found|No such file", output):
-            hint = "Ensure Espressif GCC (xtensa-esp-elf / riscv32-esp-elf 14.4.0) is on PATH."
+        elif missing := re.search(r"^No \S+gcc on the PATH.*", output, re.M):
+            hint = missing[0]  # with the command that gets it
         else:
             hint = "detail has the last lines that make printed."
         return {
@@ -1669,6 +1671,12 @@ class EspMcpServer:
                     "This is not an error: the serial port disappears about 2 s after the start and is back about 15 s later at "
                     "the latest, with the chip in its ROM loader. Until then, no tool can use this port. "
                     "Record with host/otg_capture.py meanwhile."
+                )
+            else:
+                loaded["port_is_free"] = (
+                    "The program is running, and your own script can open the port now, such as serial.Serial(port, 115200). "
+                    "That does not reset the board as long as the script leaves DTR and RTS alone. A reset ends the program. "
+                    "With a CP2102 USB chip, wait 0.3 s after opening and call reset_input_buffer(), or a line can come thousands of times first."
                 )
             return loaded
 

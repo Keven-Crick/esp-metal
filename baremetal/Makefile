@@ -333,6 +333,11 @@ EXTRA_INC += -Idrivers
 SRC += drivers/ebm_telemetry.c drivers/mcp_rpc_core.c
 endif
 endif
+# The compiler is the first one on the PATH. If there is none: the one from scripts/doctor.py, or else the one from PlatformIO. doctor.py looks in the same places.
+ifeq (,$(shell command -v $(X)gcc 2>/dev/null))
+FOUND := $(lastword $(sort $(wildcard $(HOME)/.esp-metal/toolchains/*/bin/$(X)gcc))) $(sort $(wildcard $(HOME)/.platformio/packages/toolchain-*/bin/$(X)gcc))
+export PATH := $(patsubst %/,%:,$(dir $(firstword $(FOUND))))$(PATH)
+endif
 # More sources for your own program, relative to this folder or absolute. The templates use it.
 # Parts can share a file, and the core has some of them already. Each is linked once, in the order in which they are named.
 once = $(if $1,$(firstword $1) $(call once,$(filter-out $(firstword $1),$1)))
@@ -405,6 +410,7 @@ HOST_SUITES := pillars screen adc_pwm_s3 adc_pwm_c3 adc_pwm_esp32 spi_uart_irq_s
 HOST_FLAGS := -std=c99 -Wall -Wextra -Werror -DEBM_HOST -O2 -g -fsanitize=address,undefined -fno-sanitize-recover=all
 .PHONY: all check check-all check-e2e check-stream check-rom check-live-races check-bridge clean
 all:
+	@command -v $(X)gcc >/dev/null || { echo 'No $(X)gcc on the PATH, in ~/.esp-metal/toolchains or from PlatformIO. Get it with: python3 $(abspath ../scripts/doctor.py) --install-toolchain --chip $(CHIP)' >&2; exit 1; }
 	mkdir -p $(OUT)
 	$(X)gcc --version | head -1
 	$(X)gcc -D$(CH) -DXIP_OFF=$(XIP_OFF) -DXIP_TEXT_LEN=$(XIP_TEXT_LEN) -DXIP_RO_LEN=$(XIP_RO_LEN) -E -P -x c $(LD_SCRIPT) -o $(P).ld
