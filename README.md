@@ -6,7 +6,17 @@ esp-metal is an open-source, bare-metal ESP32 development toolkit designed for A
 
 **[For coding agents: AGENTS.md](AGENTS.md)** | **[What is ready to call](docs/DEVELOPER_CAPABILITIES.md)** | [MCP server](docs/MCP.md) | **[Live demos](https://keven-crick.github.io/esp-metal/)** | [Clone and start](#start-in-4-seconds)
 
-* **Start with one command.** It makes a project from one of six templates, which builds in about 4 seconds.
+**Start with one command.** Name your chip and the parts that you want, and you get a project of your own. This one has an analog input, PWM and vector filters for an ESP32-S3:
+
+```bash
+bash scripts/new_app.sh ../my-app \
+  --chip s3 \
+  --template starter \
+  --drivers adc,pwm,pie-dsp
+```
+
+Its `main.c` already includes the three headers. `make -C ../my-app` builds it, and only what you call ends up in the image. Other parts are `gpio`, `i2c-master`, `spi`, `uart`, `gfx`, `i2s-audio`, `fft` and `capture-stream`. There are six templates. [What you need first](#start-in-4-seconds)
+
 * **Get more performance.** Handwritten 128-bit SIMD on the ESP32-S3, both cores of the classic ESP32 at full speed, DMA and fast USB.
 * **Work with physical hardware.** Over MCP, an agent can see which boards are connected, load its program into RAM, set pins and take captures.
 * **Check against real measurements and limits.** Each number says which chip it's from and what was measured. Each part says whether it has run on a board.
