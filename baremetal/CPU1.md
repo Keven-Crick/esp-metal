@@ -1,0 +1,15 @@
+# APPCPU startup and ping
+
+Call `multicore_test()` once on CPU0 after any flash XIP initialization, interrupts masked, with an unused dual-core chip's CPU1 still in its initial boot state. Same entry for RAM and flash-loaded SRAM images. Use call0 throughout; map `.text` and literals to internal instruction RAM, strings and `.bss` to internal data RAM. Reserve a separate descending DRAM stack ending at 16-byte-aligned `_stack1_top` (8 KiB). CPU1 uses neither CPU0's stack nor its interrupt vectors. Keep watchdog/NMI sources quiescent. No ROM API calls: the chip's existing reset path must hand off through the boot-address word. Not a hot restart protocol.
+
+- CPU0 holds reset and RUNSTALL with the clock on, invalidates the RTC stall key, installs the boot PC and clears the mailbox. `mc_pre` must stay zero after 100 us held. On release CPU1 records raw PRID and increments the entry count; CPU0 responds with `go`. Both CPU0 waits have separate 100 ms CCOUNT budgets at `CPU_MHZ`. A control/timeout failure reasserts stall and reset. Normal completion leaves CPU1 masked in an IRAM loop with hardware RUNSTALL asserted and boot address cleared; not a power-off.
+- `mc_count=1`, distinct `mc_prid0/1`, and `mc_sum0=36b95678`, `mc_sum1=45d8816b` expected (hex). Independent unsigned 32-bit reference iteration: 65,536 updates each, LCG from 12345678 hex with decimal multiplier 1664525 and increment 1013904223, xorshift from abcdef01 hex with shifts left 13, right 17, left 5 truncating to 32 bits after each operation. Results are final states, not timing measurements.
+- Each publishes 256 monotonically increasing block numbers, ordered by MEMW. `mc_adv0/1` count increases between **nonzero, nonfinal** peer samples taken after own nonfinal blocks. Both must be positive (`mc_overlap=1`): peer work advanced inside each work interval. No common CCOUNT epoch assumed; this proves overlapping progress, not cycle-level simultaneity or speedup. Single-writer aligned volatile words plus Xtensa MEMW and compiler barriers require shared, uncached internal SRAM.
+
+## Register sources
+
+- Espressif ESP32-S3 Technical Reference Manual v1.8, ch. 17, registers 17.1 and 17.2 (p. 829): SYSTEM_CORE_1_CONTROL_0/1. In particular the MESSAGE word is software storage **used for the CPU1 boot address on first boot**. ESP32-S3 public SVD v21 SYSTEM offsets 0 (+bits 2 reset, 1 clock, 0 stall) and 4 at 0x600c0000.
+- Espressif ESP32 public SVD v16 DPORT.APPCPU_CTRL_A/B/C/D, addresses 0x3ff0002c through 0x3ff00038: reset, clock, stall (bit 0 each), boot address (32 bits).
+- Both SVDs RTC_CNTL.SW_CPU_STALL.SW_STALL_APPCPU_C1 [25:20] and OPTIONS0.SW_STALL_APPCPU_C0 [1:0] form the 0x86 stall key. Clear only the former (S3 0x600080bc, classic 0x3ff480ac); no need to rewrite OPTIONS0 with its reset strobes.
+
+Integration: CPU1 starts after the mapped flash check on S3 flash builds. Neither core uses external storage for the mailbox, stacks or workloads. The final stack reservation is 8192 B per core. See [bench results](../docs/BENCH_RESULTS.md) and [exact image evidence](../docs/PROVENANCE.md) for hardware results.

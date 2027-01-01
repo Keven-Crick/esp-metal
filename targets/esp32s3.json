@@ -1,0 +1,13 @@
+{
+  "chip": "esp32s3",
+  "cpu": "LX7",
+  "board_example": "DevKitC-1",
+  "sram_kib": 512,
+  "flash_mib": null,
+  "usb": "OTG-FS+JTAG",
+  "adc": true,
+  "dma": true,
+  "evidence": "silicon-verified",
+  "repository": "Keven-Crick/esp-metal",
+  "silicon_verified": true
+}

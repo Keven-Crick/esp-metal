@@ -1,0 +1,13 @@
+{
+  "chip": "esp32",
+  "cpu": "LX6",
+  "board_example": "DevKitC",
+  "sram_kib": 520,
+  "flash_mib": null,
+  "usb": "UART",
+  "adc": true,
+  "dma": true,
+  "evidence": "silicon-verified",
+  "repository": "Keven-Crick/esp-metal",
+  "silicon_verified": true
+}

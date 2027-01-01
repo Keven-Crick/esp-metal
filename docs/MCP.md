@@ -1,0 +1,107 @@
+<!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->
+# Gated USB MCP Server (`host/mcp_server.py`)
+
+Keven Crick. Pure Python standard-library Model Context Protocol (MCP, JSON-RPC 2.0 over `stdio`) server for zero-SDK ESP32 bench instruments, `EBM1` waveform captures, and reproducible firmware builds. Zero external pip dependencies on POSIX, lazy `<100 ms` startup, and strict `stdout` framing purity.
+
+## 10-Line Client Setup
+
+Add the server to Claude Desktop (`claude_desktop_config.json`), Cursor (`.cursor/mcp.json`), Claude Code, Codex, or generic stdio MCP clients:
+
+```json
+{
+  "mcpServers": {
+    "esp-metal": {
+      "command": "python3",
+      "args": ["-B", "/path/to/esp-metal/host/mcp_server.py"]
+    }
+  }
+}
+```
+
+Pass `"--port", "/dev/serial/by-id/..."` in `args` only if you want a fixed default board; otherwise omit `--port` and select boards dynamically by `/dev/serial/by-id/...` or `/dev/serial/by-path/...` after calling `board_status()`.
+
+- **Claude Code CLI:** `claude mcp add esp-metal -- python3 -B /path/to/esp-metal/host/mcp_server.py`
+- **Codex CLI (`~/.codex/config.toml`):** `[mcp_servers.esp-metal]` with `command = "python3"` and `args = ["-B", "/path/to/esp-metal/host/mcp_server.py"]`
+- **Generic stdio MCP clients:** point the stdio transport at `python3 -B host/mcp_server.py`
+
+## Static 3-Tool `tools/list` (`find` + `run` + `board_status`)
+
+To avoid `tools/list` token bloat and preserve warm LLM prompt-prefix caching, the server exposes **only 3 static top-level tools** (`~1.6 KB` raw JSON, `~400` tokens) and **never mutates `tools/list` mid-session**:
+
+| Tool | Purpose |
+|---|---|
+| `board_status(port?)` | Read-only serial inventory (`/dev/serial/by-id`, `/dev/serial/by-path`, sysfs VID/PID/serial, `/proc/locks` lock state). Never opens or resets any port. |
+| `find(query, category?, detail?)` | Instant BM25 + typed-prefix search (`verb:`, `chip:`, `app:`, `driver:`, `guide:`) returning tool descriptions, flat schemas, and workflow guides in 1 round-trip. |
+| `run(name, arguments)` | Executes any gated tool by exact name with strict server-side validation (`additionalProperties: false`, zero fuzzy coercion, reserved `id`/`op` rejection) and `<=24 KiB` bounded output. |
+
+### Typical 3-Step Session
+
+1. `board_status()` -> locate stable `/dev/serial/by-id/...` port and confirm `lock_state: "free"`.
+2. `find(query="chip:s3 verb:capture")` -> inspect `esp_scope` + `capture_*` flat schemas and the `scope-capture` guide in one call.
+3. `run(name="esp_scope", arguments={"port": "/dev/serial/by-id/...", "ch": 0, "rate_hz": 50000, "n": 256})` -> returns a compact `capture_id` handle and summary stats (never dumps raw waveform arrays inline).
+
+## Gated Tool Suite
+
+### Live Bench Hardware RPC (`category: "rpc"`)
+
+Requires `APP=mcp_rpc` running on the target (`ESP32-S3`, `ESP32-C3` or classic `ESP32`; the images for `ESP32-C6` and `ESP32-P4` are built but have never run on a board):
+
+- `esp_identify` (alias `esp_whoami`): canonical `WHO1` silicon descriptor, flash size, USB mode, uptime, and live `TSENS`.
+- `esp_temp`: live on-die `TSENS` code and thermal interlock status.
+- `esp_gpio`: configure/read/drive safe GPIO pins (USB, flash, UART0, and strapping pins blocked on silicon).
+- `esp_pwm`: hardware LEDC PWM (`freq_hz=0` stops PWM) with 2 ms live pad edge readback.
+- `esp_adc`: hardware SAR ADC1 burst (`1..64` samples, raw 12-bit codes, not calibrated volts).
+- `esp_i2c_scan`: hardware `I2C0` 9-clock bus recovery + 7-bit scan (`0x08..0x77`).
+- `esp_scope`: hardware SAR ADC + GDMA oscilloscope (`64..4,096` samples, `10,000..83,333 Hz`, timer divider `>= 30` at `2.5 MHz`). The upper rate is Espressif's documented `SOC_ADC_SAMPLE_FREQ_THRES_HIGH` limit for continuous mode; above it, real S3/C3 hardware silently duplicates or drops samples. Reports both requested `rate_hz` and true `actual_rate_hz` (`timer_hz / timer_div`), verifies `EBM1` CRC-32C fail-closed, and stores the raw stream under a `capture_id`.
+
+Direct `tools/call` for registered gated tool names remains accepted so existing bench scripts such as `bench/rpc_check.py` continue to work unmodified while `tools/list` stays strictly at 3 tools.
+
+### Capture-Handle Artifact Store (`category: "capture"`)
+
+Verified `EBM1` captures live in `~/.cache/esp-metal/captures/` (override with `ESP32_MCP_CAPTURE_DIR` or `--capture-dir`), LRU-bounded to **50 captures / 256 MiB**:
+
+- `capture_list(limit?)`: list capture handles and cache usage.
+- `capture_summary(capture_id, threshold?)`: min, max, mean, std_dev, `vpp_codes`, rising/falling edge count, estimated frequency, duty cycle, and narrow-glitch scan.
+- `capture_slice(capture_id, start_sample, count, max_points=200)`: exact sample window when `<= max_points`, or spike-preserving `[index, min, max]` envelope for larger windows.
+- `capture_verify(capture_id?, file_path?)`: strict `host/ebm_stream.py` CRC-32C, sequence, and zero-drop close conservation check.
+- `capture_export_vcd(capture_id, out_path?, threshold?, include_bits=true)`: standard IEEE 1364 `.vcd` export (`dig` + `adc[11:0]`) for GTKWave or PulseView.
+
+Any `run` result exceeding **24 KiB UTF-8** is automatically spilled to a tracked JSON file in the capture directory and returned with `truncated: true`, `file_path`, `sha256`, and a bounded `head`.
+
+### Firmware Catalog, Build & Safe Lifecycle (`category: "firmware"`)
+
+- `firmware_catalog(chip?, app?, target?)`: parses the current image hashes, their levels from `L2` to `L5`, flash offsets, and footprints directly from `docs/PROVENANCE.md` and `docs/BENCH_RESULTS.md`. Without any of the three it gives an overview of the levels. `buildable_without_listed_hash` names the apps that can be built but have no hash in that list.
+- `firmware_build(chip, app, target, reproducible?, out_dir?)`: invokes `make -C baremetal ...` (optional 2x independent build `cmp=0` check across `.elf`, `.bin`, `.json`). The ESP32-P4 has `starter` and `mcp_rpc`. `otg_stream` for the S3 and the [receiver](C5_RADIO.md) for the C5 (`live_sdr`, `rf_rx`, `c5_iq_probe`) only run from RAM; `target="flash"` is refused.
+- `firmware_load_ram(port, bin_path, chip, mac?, baud?)`: non-destructive `--no-stub load-ram` (`0` flash writes) with Linux `termios` `VMIN=1` cleanup. `otg_stream` then takes the serial port away: it disappears about 2 s after the start and is back about 15 s later at the latest. The answer says so in `port_goes_away`.
+- `firmware_backup_flash(port, chip, out_path, mac?, baud?)`: 2x full-flash readback verifying byte-for-byte `cmp=0` + `.sha256` sidecar.
+- `firmware_flash(port, bin_path, chip, backup_sha256, confirm_flash, ...)`: protected by a hard server-side `safety_gate` requiring `confirm_flash === true` and a valid 64-hex `backup_sha256`, validating the 24-byte ESP ROM v2 header (`0xE9` magic, matching `chip_id`, checksum/SHA-256, and flash XIP layout), pre-verifying expected `mac` via sysfs + read-only `esptool read-mac` before `write-flash`, and refusing RAM-only images, wrong chip boot offsets, bare `ttyACM`/`ttyUSB` paths, and accidental Heltec V4.3 stock firmware restores (which auto-transmit LoRa near 868 MHz on boot; flash `APP=heltec_park` instead).
+
+### Compact Workflow Guides (`find("guide:...")`)
+
+Discoverable via `find("guide:all")` or `find("guide:<topic>")`:
+`quickstart`, `wiring-safety`, `scope-capture`, `logic-vcd`, `dual-core-sram0`, `pie-simd`, `rf-safety`, `serial-coexistence`.
+
+## Side-by-Side Coexistence With Sibling Hardware MCPs (e.g., Hardwire)
+
+This server is designed to run alongside sibling hardware MCP servers such as [Hardwire](https://github.com/Keven-Crick/hardwire) on the same workstation with zero coupling and zero port collisions:
+
+1. **Lazy init:** `initialize` and `tools/list` never open serial ports or touch locks (`<100 ms`).
+2. **Read-only discovery:** `board_status()` inspects `/dev/serial/by-id`, `/dev/serial/by-path`, sysfs, and `/proc/locks` without opening any tty or toggling DTR/RTS.
+3. **OS-level exclusivity:** On Linux and macOS, the server locks every port right after opening it, with `fcntl.flock(fd, LOCK_EX | LOCK_NB)` and then `ioctl(fd, TIOCEXCL)`, before it changes any setting. If another program has the port locked, the call fails at once with `code: "device_busy"` and, on Linux, the holder.
+   - **RPC tools** keep the port open and locked until the server ends or a firmware tool needs the port.
+   - **`firmware_load_ram`, `firmware_backup_flash` and `firmware_flash`** lock the port once for the whole call: before the chip's MAC is read, through every `esptool` run and the time between them, until `VMIN=1` is set at the end, also after an error or a timeout. `esptool` does not open the port itself. `bench/one_port_esptool.py --fd N` gives it copies of the server's locked descriptor. On Linux these tools also answer `device_busy` if another program already has the port open without a lock, as far as the server's user can see that program.
+   - **If the board leaves USB and comes back** during a call, the system drops the lock together with the old device. The port is then opened and locked again. Another program can be faster in that moment; the call then ends with `device_busy`.
+   - `TIOCEXCL` does not stop root. A program that runs as root can still open the port, unless it respects `flock`.
+4. **Clean teardown:** `atexit`, `SIGTERM`, and `SIGINT` handlers restore `VMIN=1` (`stty min 1` equivalent so Chrome/Web Serial keeps seeing the port), release `TIOCNXCL` and `flock`, and close all fds.
+5. **Stdout purity:** `serve_stdio()` duplicates OS file descriptor `1` for private newline-delimited JSON-RPC framing and redirects both `sys.stdout` and fd `1` to `stderr`, so prints or subprocess noise never corrupt MCP frames.
+
+## Structured Self-Healing Errors
+
+Tool errors never emit raw Python tracebacks. Every refusal returns deterministic JSON with `ok: false` and a machine-readable `code`:
+
+- `unknown_tool`: includes top-3 `did_you_mean` suggestions.
+- `invalid_arguments`: includes `field`, `accepted_fields`, ready-to-retry `valid_shape`, and `hint`.
+- `device_busy`: includes `port`, `realpath`, `holder` (PID/process when visible), and recovery hint.
+- `safety_gate`: names the exact unmet safety precondition.
+- `hardware_error`: reports CRC-32C / silicon / toolchain failures cleanly.
+- `timeout`: includes `timeout_s` and `partial_progress`.

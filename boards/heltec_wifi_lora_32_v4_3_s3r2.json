@@ -1,0 +1,71 @@
+{
+  "id": "heltec-wifi-lora-32-v4-3-s3r2",
+  "name": "Heltec WiFi LoRa 32 V4.3, ESP32-S3R2 version without display (HTIT-WB32LAF)",
+  "build": "CHIP=s3 APP=sx1262_rx, or APP=heltec_park to keep the board silent",
+  "image_flash_offset": "0x0",
+  "chip": {
+    "name": "ESP32-S3R2",
+    "revision_tested": "v0.2",
+    "cpu": "Xtensa LX7, two cores, 240 MHz",
+    "crystal_mhz": 40,
+    "sram_kib": 512
+  },
+  "flash": {"bytes": 16777216, "type": "quad SPI", "jedec_bytes": "68 40 18"},
+  "psram": {"bytes": 2097152, "type": "quad SPI, inside the chip", "chip_select": "GPIO26"},
+  "usb": {"id": "303a:1001", "type": "USB-Serial/JTAG"},
+  "pins": {
+    "LoRa NSS": 8,
+    "LoRa SCK": 9,
+    "LoRa MOSI": 10,
+    "LoRa MISO": 11,
+    "LoRa reset": 12,
+    "LoRa busy": 13,
+    "LoRa DIO1": 14,
+    "Front-end power (active high)": 7,
+    "Front-end enable CSD (active high)": 2,
+    "Front-end CTX (0 = receive amplifier, 1 = bypass or transmit)": 5,
+    "V4.2 front-end CPS (keep low)": 46,
+    "External power (active low)": 36,
+    "LED": 35,
+    "PRG button": 0,
+    "Battery voltage": 1,
+    "Battery sense enable (active high)": 37,
+    "OLED SDA": 17,
+    "OLED SCL": 18,
+    "OLED reset": 21,
+    "GNSS power (active low)": 34,
+    "GNSS RX": 38,
+    "GNSS TX": 39,
+    "GNSS wakeup": 40,
+    "GNSS PPS": 41,
+    "GNSS reset": 42,
+    "USB D-": 19,
+    "USB D+": 20
+  },
+  "radio": {
+    "transceiver": "Semtech SX1262, 32 MHz TCXO powered from DIO3 at 1.8 V",
+    "front_end": "KCT8103L, up to 28 dBm, matched for 863 to 928 MHz. V4.2 boards use a GC1109.",
+    "antenna_tested": "Stock 915 MHz coil",
+    "pll_lock_all_runs_mhz": [37.0, 1430.0],
+    "datasheet_mhz": [150, 960],
+    "highest_evidence_tier": 2,
+    "note": "Lock is not reception. Limits are in docs/RF_EVIDENCE.md."
+  },
+  "traps": [
+    "The stock firmware transmits LoRa near 868 MHz by itself as soon as it starts, about every 7 seconds for at least the first 45 seconds. It may then go quiet and start again later. That band is licensed in the US. Do not let the board start it unless you may transmit there: write APP=heltec_park to flash instead.",
+    "Never transmit without a matched 863 to 928 MHz antenna. The amplifier can be damaged or cause illegal interference.",
+    "For receive only, hold GPIO5 and GPIO46 low and never send SX1262 commands 0x83, 0xD1 or 0xD2.",
+    "To tell V4.3 from V4.2, read GPIO2 as a floating input: on V4.3 it follows GPIO7.",
+    "Heltec also sells a V4.3 with an ESP32-S3R8. It has 8 MiB of PSRAM, screen power on GPIO40 and the LED on GPIO46, so check the chip before you use this file.",
+    "The PSRAM here is 2 MiB quad, not the 8 MiB octal type.",
+    "GPIO19 and GPIO20 are USB. Reusing them drops the console.",
+    "This variant has no 2.4 GHz antenna. Connect one to IPEX E2 before using Wi-Fi or BLE."
+  ],
+  "sources": [
+    "https://resource.heltec.cn/download/WiFi_LoRa_32_V4/Schematic/HTIT-WB32LAF_V4.3.pdf",
+    "https://resource.heltec.cn/download/WiFi_LoRa_32_V4/datasheet/WiFi_LoRa_32_V4.3.1_Datasheet.pdf",
+    "https://raw.githubusercontent.com/meshtastic/firmware/develop/variants/esp32s3/heltec_v4/variant.h",
+    "Semtech DS.SX1261-2.W.APP, revision 1.2",
+    "Measurements on one board"
+  ]
+}

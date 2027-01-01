@@ -1,0 +1,13 @@
+{
+  "name": "my_c5",
+  "chip": "esp32c5",
+  "mac": "aa:bb:cc:dd:ee:ff",
+  "port": "/dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_AA:BB:CC:DD:EE:FF-if00",
+  "usb": {"vid": "303a", "pid": "1001", "serial": "AA:BB:CC:DD:EE:FF"},
+  "flash_bytes": 8388608,
+  "baud": 460800,
+  "python": "python3",
+  "locks": ["/tmp/esp32-bench-aabbccddeeff.lock"],
+  "backup": "backups/my_c5_stock.bin",
+  "backup_sha256": "fill in from two identical full reads"
+}

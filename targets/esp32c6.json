@@ -1,0 +1,13 @@
+{
+  "chip": "esp32c6",
+  "cpu": "RV32",
+  "board_example": "XIAO",
+  "sram_kib": 512,
+  "flash_mib": null,
+  "usb": "Serial-JTAG",
+  "adc": true,
+  "dma": true,
+  "evidence": "host/cross-compiled only",
+  "repository": "Keven-Crick/esp-metal",
+  "silicon_verified": false
+}

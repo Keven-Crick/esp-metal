@@ -1,0 +1,55 @@
+{
+  "id": "xiao-esp32-c5",
+  "name": "Seeed Studio XIAO ESP32-C5",
+  "build": "CHIP=c5 APP=bringup",
+  "image_flash_offset": "0x2000",
+  "chip": {
+    "name": "ESP32-C5",
+    "revision_tested": "v1.0",
+    "cpu": "RV32IMAC, one core, 240 MHz",
+    "crystal_mhz": 48,
+    "sram_kib": 384
+  },
+  "flash": {"bytes": 8388608, "type": "quad SPI", "jedec_bytes": "85 20 17", "part": "Puya PY25Q64HA"},
+  "psram": {"bytes": 8388608, "type": "quad SPI", "chip_select": "GPIO15 (SPIMEM1 CS1)"},
+  "usb": {"id": "303a:1001", "type": "USB-Serial/JTAG"},
+  "pins": {
+    "D0 / A0": 1,
+    "D1 / A1": 0,
+    "D2 / A2": 25,
+    "D3 / A3": 7,
+    "D4 / I2C SDA": 23,
+    "D5 / I2C SCL": 24,
+    "D6 / UART TX": 11,
+    "D7 / UART RX": 12,
+    "D8 / SPI SCK": 8,
+    "D9 / SPI MISO": 9,
+    "D10 / SPI MOSI": 10,
+    "User LED (active low)": 27,
+    "BOOT button (strapping, active low)": 28,
+    "Battery sense (ADC1 channel 5)": 6,
+    "Battery sense enable (active high)": 26,
+    "PSRAM chip select": 15,
+    "USB D-": 13,
+    "USB D+": 14,
+    "Flash": [16, 17, 18, 20, 21, 22],
+    "JTAG (TMS, TDI, TCK, TDO)": [2, 3, 4, 5]
+  },
+  "radio": {
+    "antenna": "External 2.4/5 GHz antenna on the U.FL connector. The board has none of its own.",
+    "front_end": "Passive Murata LFD182G45DCHD277 diplexer. No RF switch.",
+    "driver": "baremetal/c5/rf_rx.c, receive-only: 2096 to 2826 and 4730 to 6364 MHz on one board. See docs/C5_RADIO.md"
+  },
+  "traps": [
+    "Boot images go to flash offset 0x2000. An image at 0x0 does not start.",
+    "GPIO13 and GPIO14 are USB. XIAO ESP32-C6 antenna switch code drives GPIO14 and would cut the USB connection here.",
+    "Drive GPIO26 high before reading the battery voltage on GPIO6.",
+    "Leave GPIO15 to GPIO22 alone: they serve PSRAM and flash.",
+    "Pins take 3.3 V only. None tolerates 5 V."
+  ],
+  "sources": [
+    "Seeed Studio XIAO ESP32-C5 schematic, revision 1.1 (2025-07-04)",
+    "Espressif ESP32-C5 Technical Reference Manual and ESP-IDF v5.5.6 register headers",
+    "Measurements on one board"
+  ]
+}

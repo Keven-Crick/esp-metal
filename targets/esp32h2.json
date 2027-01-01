@@ -1,0 +1,13 @@
+{
+  "chip": "esp32h2",
+  "cpu": "RV32",
+  "board_example": "Mini",
+  "sram_kib": 320,
+  "flash_mib": null,
+  "usb": "Serial-JTAG",
+  "adc": true,
+  "dma": true,
+  "evidence": "host/cross-compiled only",
+  "repository": "Keven-Crick/esp-metal",
+  "silicon_verified": false
+}

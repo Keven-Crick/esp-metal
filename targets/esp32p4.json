@@ -1,0 +1,13 @@
+{
+  "chip": "esp32p4",
+  "cpu": "RV32",
+  "board_example": "WIFI6",
+  "sram_kib": 768,
+  "flash_mib": null,
+  "usb": "OTG-HS+FS",
+  "adc": true,
+  "dma": true,
+  "evidence": "host/cross-compiled only",
+  "repository": "Keven-Crick/esp-metal",
+  "silicon_verified": false
+}

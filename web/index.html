@@ -1,0 +1,182 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#000000">
+<title>USB oscilloscope for the XIAO ESP32-S3</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <h1>USB oscilloscope</h1>
+  <p id="status" role="status"></p>
+  <progress id="progress" max="1" value="0" aria-label="Transfer to the board" hidden></progress>
+</header>
+
+<main>
+  <div class="side">
+    <section id="begin" aria-label="Board">
+      <button id="try" class="wide tall">Try in RAM</button>
+      <button id="give-back" class="wide">Give the board back</button>
+      <p>For the XIAO ESP32-S3. Runs in RAM, nothing is written to flash.</p>
+      <p id="no-serial" class="warn" hidden>This page cannot talk to a board here. Use Chrome or Edge on a computer, and open it from disk or over https. Recordings and saved captures open here too.</p>
+    </section>
+    <section id="measure" aria-label="Measure">
+      <div class="row">
+        <label><span>Pin</span><select id="scope-ch"></select></label>
+        <label><span>Samples</span><select id="scope-n"><option>64</option><option>128</option><option>256</option><option>512</option><option>1024</option><option>2048</option><option selected>4096</option></select></label>
+        <label><span>Per second</span><input id="scope-rate" inputmode="numeric" value="50000"></label>
+      </div>
+      <p>Input 0 to 3.3 V only. Connect GND too. <span id="rate-range"></span></p>
+      <label class="check"><input id="scope-stim" type="checkbox" checked><span>Test signal (leave the pin open)</span></label>
+      <label class="check"><input id="stop-odd" type="checkbox"><span>Stop at an unusual pulse</span></label>
+      <div class="row">
+        <button id="single">Single</button>
+        <button id="repeat">Repeat</button>
+      </div>
+    </section>
+    <details id="advanced">
+      <summary>Advanced: own programs, flash</summary>
+      <div>
+        <p>For your own images, and for the ESP32, ESP32-C3 and ESP32-C5.</p>
+        <label class="file"><span>Image (.bin)</span><input id="file" type="file" accept=".bin"></label>
+        <p id="image-info">It is checked before anything is sent.</p>
+        <div class="row">
+          <button id="run-ram">Run in RAM</button>
+          <button id="flash" class="danger">Flash Permanently</button>
+        </div>
+        <form id="confirm" hidden>
+          <p id="confirm-text"></p>
+          <input id="confirm-word" autocomplete="off" spellcheck="false" aria-label="Type FLASH to confirm">
+          <div class="row">
+            <button id="confirm-no" type="button">Cancel</button>
+            <button id="confirm-yes" class="danger" disabled>Write flash</button>
+          </div>
+        </form>
+        <button id="connect" class="wide">Connect board</button>
+        <p>Connect only opens the port, for a board that already runs its program.</p>
+      </div>
+    </details>
+    <details id="controls">
+      <summary>Board controls</summary>
+      <div>
+        <p>For a running scope program. The log shows the answers.</p>
+        <h3>GPIO</h3>
+        <div class="row">
+          <label><span>Pin</span><input id="gpio-pin" inputmode="numeric"></label>
+          <button data-op="gpio" data-mode="out" data-val="1">High</button>
+          <button data-op="gpio" data-mode="out" data-val="0">Low</button>
+          <button data-op="gpio" data-mode="in">Read</button>
+        </div>
+        <div class="row">
+          <button data-op="gpio" data-mode="pullup">Pull up</button>
+          <button data-op="gpio" data-mode="pulldown">Pull down</button>
+        </div>
+        <h3>PWM</h3>
+        <div class="row">
+          <label><span>Pin</span><input id="pwm-pin" inputmode="numeric"></label>
+          <label><span>Hz</span><input id="pwm-hz" inputmode="numeric" value="10000"></label>
+          <label><span>Duty %</span><input id="pwm-duty" inputmode="numeric" value="50"></label>
+        </div>
+        <div class="row">
+          <button data-op="pwm">Start PWM</button>
+          <button data-op="pwm" data-stop="1">Stop PWM</button>
+        </div>
+        <h3>ADC</h3>
+        <div class="row">
+          <label><span>Channel</span><input id="adc-ch" inputmode="numeric"></label>
+          <label><span>Pull</span><select id="adc-pull"><option>none</option><option>down</option><option>up</option></select></label>
+          <button data-op="adc">Read ADC</button>
+        </div>
+        <h3>I2C</h3>
+        <div class="row">
+          <label><span>SDA</span><input id="i2c-sda" inputmode="numeric"></label>
+          <label><span>SCL</span><input id="i2c-scl" inputmode="numeric"></label>
+          <button data-op="i2c_scan">Scan I2C</button>
+        </div>
+        <h3>Board</h3>
+        <div class="row">
+          <button data-op="whoami">Identify</button>
+          <button data-op="temp">Read temperature</button>
+        </div>
+        <dl id="who1"></dl>
+      </div>
+    </details>
+  </div>
+
+  <div class="screen">
+    <section class="plot big" aria-label="Oscilloscope">
+      <div class="head"><b class="badge"></b><b id="test-badge" hidden>Test signal</b><span id="scope-info"></span><p id="zoom-hint" hidden>Drag to zoom in</p><button id="whole" hidden>Show all</button></div>
+      <div class="canvas">
+        <canvas id="scope" role="img" aria-label="Signal in raw ADC codes over time"></canvas>
+        <div id="band" hidden></div>
+        <div id="cursor" hidden><span></span></div>
+        <p id="scope-empty"></p>
+      </div>
+      <div class="below">
+        <dl id="meter">
+          <div><dt>Min</dt><dd id="m-min"></dd></div>
+          <div><dt>Max</dt><dd id="m-max"></dd></div>
+          <div><dt>Peak to peak</dt><dd id="m-pp"></dd></div>
+          <div><dt>Mean</dt><dd id="m-mean"></dd></div>
+        </dl>
+        <dl id="facts">
+          <dt>Measured</dt><dd id="measured"></dd>
+          <dt>Transferred</dt><dd id="transferred"></dd>
+        </dl>
+      </div>
+    </section>
+    <section class="plot">
+      <div class="head"><h2>Spectrum</h2><b class="badge"></b><span id="fft-info"></span></div>
+      <div class="canvas">
+        <canvas id="fft" role="img" aria-label="Strength of each frequency in decibels of full scale"></canvas>
+      </div>
+    </section>
+    <section class="plot">
+      <div class="head"><h2>ADC bits (D11-D4)</h2><b class="badge"></b><span title="The upper eight bits of each value. They all come from one pin, so this is no logic analyzer with eight inputs.">of one input</span></div>
+      <div class="canvas">
+        <canvas id="bits" role="img" aria-label="The upper eight bits of each ADC code over time"></canvas>
+      </div>
+    </section>
+  </div>
+
+  <div class="side right">
+    <section id="pulses" aria-label="Pulse widths">
+      <p id="pulse-note"></p>
+      <ol id="pulse-list"></ol>
+      <table id="pulse-usual" title="A pulse is marked if it differs from the usual width by more than a quarter and by at least 2 samples. Pulses that are cut off at the ends do not count.">
+        <tr><th>Pulses</th><th>Usual width</th><th>Count</th></tr>
+        <tr><th>High</th><td id="pulses-high"></td><td id="count-high"></td></tr>
+        <tr><th>Low</th><td id="pulses-low"></td><td id="count-low"></td></tr>
+      </table>
+    </section>
+    <section id="files" aria-label="Captures">
+      <div class="row">
+        <button id="save">Save capture</button>
+        <button id="open">Open capture</button>
+        <input id="open-files" type="file" accept=".ebm1,.json" multiple hidden>
+      </div>
+      <p>A capture is two files, .ebm1 and .json. Open them together.</p>
+      <form id="rate-form" class="row" hidden>
+        <label><span>Per second</span><input id="file-rate" inputmode="decimal"></label>
+        <button id="use-rate">Use this rate</button>
+      </form>
+      <select id="replay" aria-label="Recordings from real boards"><option value="" hidden>Recordings from real boards</option></select>
+    </section>
+    <section class="grow" aria-label="Log">
+      <button id="start" class="primary" hidden>Start (send G)</button>
+      <div id="log" role="log" tabindex="0" aria-label="Log"></div>
+    </section>
+  </div>
+</main>
+
+<script src="esp_rom_slip.js"></script>
+<script src="demo_data.js"></script>
+<script src="scope_image.js"></script>
+<script src="ebm1_console.js"></script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+/build/
+/release/
+.pio/
+__pycache__/
+*.bin
+*.o
+*.a
+*.elf
+*.uf2
+/baremetal/build/
+/tools/rp2350_blinded_ref/out/
+/tools/rp2350_blinded_ref/vector

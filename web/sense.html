@@ -1,0 +1,1097 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->
+<!-- Keven Crick. Draws the SENSE1 lines of baremetal/dsp/rf_sense.c: live from a board through Web Serial, from a saved log, or from two
+     recordings in this file. Needs no server and loads nothing. tests/test_sense_web.mjs checks it and, with --update, renews the recordings. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#000000">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>RF sense</title>
+<link rel="icon" href="data:,">
+<style>
+/* Black, neutral greys, and colour only where it says something: in the plots, the values and the states.
+   The values are those of web/styles.css, repeated here because this page is a single file. */
+:root {
+  color-scheme: dark;
+  --bg: #000;
+  --panel: #0a0a0a;
+  --field: #121212;
+  --hover: #1c1c1c;
+  --line: #1f1f1f;
+  --edge: #262626;
+  --chip: #2b2b2b;
+  --text: #f4f4f4;
+  --muted: #969696;
+  --good: #3ddc6b;
+  --warn: #ffb224;
+  --bad: #ff6a5c;
+  --mono: ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100vh;
+  min-height: 700px;
+  margin: 0;
+  padding: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, "Liberation Sans", sans-serif;
+}
+h1 { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+h2, p, dl, dd, pre { margin: 0; }
+h2 { font-size: 12px; font-weight: 600; }
+h2 small { margin-left: 5px; color: var(--muted); font-size: 11px; font-weight: 400; }
+section { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+
+button, .button, select { height: 32px; padding: 0 10px; border: 1px solid var(--edge); border-radius: 8px; background: var(--field); color: var(--text); font: inherit; }
+select { min-width: 0; padding: 0 6px; }
+option { background: var(--field); }
+button, .button { display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; cursor: pointer; }
+button:hover:enabled, .button:hover, select:hover { border-color: #404040; }
+button:hover:enabled, .button:hover { background: var(--hover); }
+button:disabled { opacity: .4; cursor: default; }
+.primary { border-color: var(--text); background: var(--text); color: #000; font-weight: 600; }
+.primary:hover:enabled { border-color: #fff; background: #fff; }
+:focus-visible, .button:focus-within { outline: 2px solid var(--text); outline-offset: 2px; }
+.tabs { display: flex; flex: none; padding: 2px; border: 1px solid var(--edge); border-radius: 10px; background: var(--panel); }
+.tabs button { height: 28px; border-color: transparent; background: none; color: var(--muted); }
+.tabs button[aria-pressed=true] { background: var(--chip); color: var(--text); }
+.small button { height: 22px; padding: 0 8px; font-size: 12px; }
+#to-data[aria-pressed=true] { background: var(--chip); }
+input[type=range] { appearance: none; width: 100%; height: 18px; margin: 0; background: none; cursor: pointer; }
+input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: #363636; }
+input[type=range]::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: var(--text); }
+input[type=range]::-moz-range-track { height: 4px; border-radius: 2px; background: #363636; }
+input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--text); }
+#file { position: absolute; width: 1px; height: 1px; opacity: 0; }
+
+header { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px; }
+#badge { padding: 0 9px; border-radius: 9px; background: var(--chip); font-size: 11px; font-weight: 600; line-height: 19px; white-space: nowrap; }
+#badge.computed { background: var(--warn); color: #000; }
+#badge.live { background: var(--good); color: #000; }
+#replay { display: flex; flex: 1 1 340px; align-items: center; gap: 8px; min-width: 0; }
+#replay select { flex: none; max-width: 210px; }
+#play { min-width: 68px; }
+#status { flex: 1 1 120px; min-width: 0; color: var(--muted); }
+#status:empty { display: none; }
+#status.wide { order: 1; flex-basis: 100%; color: var(--text); } /* a line of its own */
+#clock { margin-left: auto; }
+#clock { min-width: 62px; font: 13px var(--mono); text-align: right; font-variant-numeric: tabular-nums; }
+
+main { display: grid; flex: 1; grid-template-columns: 300px minmax(0, 1fr); gap: 8px; min-height: 0; }
+main:has(#data:not([hidden])) { grid-template-columns: 300px minmax(0, 1fr) 300px; }
+.side { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow-y: auto; border-radius: 12px; }
+.side section { flex: none; padding: 11px 12px; }
+#state { font-size: 31px; font-weight: 650; line-height: 1.2; letter-spacing: -.02em; }
+.note { color: var(--muted); font-size: 12px; }
+#meaning { min-height: 35px; } /* two lines, so that nothing below it jumps */
+#rate { display: flex; align-items: baseline; gap: 8px; margin-top: 6px; }
+#bpm { font: 600 46px/1.1 var(--mono); letter-spacing: -.05em; font-variant-numeric: tabular-nums; }
+#why { min-height: 18px; }
+.row { display: grid; grid-template-columns: 1fr auto; gap: 3px 12px; margin-top: 10px; }
+.row span { color: var(--muted); font-size: 12px; }
+.row b { font: 12px/1.5 var(--mono); font-variant-numeric: tabular-nums; }
+.bar { grid-column: 1 / -1; position: relative; height: 5px; border-radius: 3px; background: var(--hover); }
+.bar i { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: #6a6a6a; }
+.bar i.good { background: var(--good); }
+.bar u { position: absolute; top: -3px; bottom: -3px; width: 2px; border-radius: 1px; background: var(--text); }
+#tune { display: grid; gap: 10px; }
+#tune label { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; color: var(--muted); font-size: 12px; }
+#tune output { color: var(--text); font: 12px/1.5 var(--mono); }
+#tune input { grid-column: 1 / -1; }
+.pair { display: flex; gap: 8px; }
+.pair button { flex: 1; }
+
+.screen { display: grid; grid-template-rows: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.3fr); gap: 8px; min-width: 0; min-height: 0; }
+.plot { display: flex; flex-direction: column; gap: 5px; min-width: 0; min-height: 0; padding: 8px 11px; background: var(--bg); }
+.head { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 4px 9px; min-height: 22px; }
+.head span { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.head .tabs, .head #copy { margin-left: auto; }
+.canvas { position: relative; flex: 1; min-height: 0; }
+canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.plot canvas { cursor: crosshair; touch-action: pan-y; }
+#facts { display: flex; flex: none; flex-wrap: wrap; gap: 2px 22px; }
+#facts div { display: flex; gap: 7px; }
+dt { color: var(--muted); font-size: 12px; }
+dd { font: 12px/1.55 var(--mono); font-variant-numeric: tabular-nums; }
+
+.meters { display: grid; flex: 1 0 296px; grid-auto-rows: minmax(0, 1fr); gap: 8px; }
+.side .meter { display: grid; grid-template: auto minmax(0, 1fr) / 1fr auto; align-items: baseline; min-width: 0; padding: 7px 12px 9px; }
+.meter b { font: 600 17px/1.3 var(--mono); font-variant-numeric: tabular-nums; }
+.meter .canvas { grid-column: 1 / -1; align-self: stretch; margin-top: 5px; }
+#data { display: flex; flex-direction: column; gap: 8px; min-height: 0; padding: 9px 4px 9px 11px; }
+#data .head { padding-right: 7px; }
+#data .tabs { margin-left: 0; }
+#copy { height: 26px; font-size: 12px; }
+#json, #log { flex: 1; min-height: 0; overflow: auto; font: 11.5px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-gutter: stable; }
+#json { color: var(--muted); }
+#json .number { color: #ffe600; }
+#json .string { color: var(--good); }
+#log:empty::before { content: "What the board prints appears here."; color: var(--muted); }
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 4px; background: #3a3a3a content-box; }
+::-webkit-scrollbar-thumb:hover { background-color: #666; }
+@supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: #3a3a3a transparent; } } /* Firefox */
+
+@media (max-height: 830px), (max-width: 1140px) {
+  .meters { flex-basis: 170px; grid-template-columns: 1fr 1fr; }
+  .side .meter { grid-template: auto auto minmax(0, 1fr) / 1fr; }
+  .meter small { display: none; }
+}
+@media (max-width: 1140px) {
+  body { height: auto; min-height: 0; }
+  main { display: flex; flex-direction: column; }
+  .side { display: contents; }
+  .screen { grid-template-rows: 300px 210px 260px; }
+  #tune, .meters, .side > .note { order: 1; }
+  .meters { flex: none; height: 200px; }
+  #data { order: 2; height: 380px; }
+}
+@media (max-width: 720px) {
+  header > .tabs, #replay { flex: 1 1 100%; }
+  header > .tabs button { flex: 1; height: 36px; }
+  header > button, header > .button { flex: 1; }
+  #replay { flex-wrap: wrap; max-width: none; }
+  #replay #which { flex: 1 1 100%; max-width: none; }
+  #seek { flex: 1 1 60px; }
+  button, .button, select { height: 40px; }
+  .small button { height: 32px; }
+}
+</style>
+</head>
+<body>
+<h1>RF sense</h1>
+<header>
+  <div class="tabs" role="group" aria-label="Source"><button id="to-live">Live</button><button id="to-recorded">Recorded</button></div>
+  <p id="badge"></p>
+  <div id="replay">
+    <select id="which" aria-label="Recording"><option value="room">Walk, breathing, burst</option><option value="noise">Only noise</option></select>
+    <button id="play">Pause</button>
+    <select id="speed" aria-label="Speed"><option value="1">1x</option><option value="4" selected>4x</option><option value="16">16x</option></select>
+    <input id="seek" type="range" min="0" value="0" aria-label="Position in the recording">
+  </div>
+  <button id="run" hidden>Start</button>
+  <p id="status" role="status"></p>
+  <span id="clock"></span>
+  <button id="to-data" aria-pressed="false">JSON</button>
+  <label class="button">Open log<input id="file" type="file" accept=".log,.txt,.raw"></label>
+  <button id="save">Save log</button>
+  <button id="connect" class="primary">Connect board</button>
+</header>
+
+<main>
+  <div class="side">
+    <section aria-label="State">
+      <p id="state" aria-live="polite"></p>
+      <p id="meaning" class="note"></p>
+      <p id="rate"><span id="bpm"></span><span class="note">breaths per minute</span></p>
+      <p id="why" class="note"></p>
+      <div class="row"><span>38 s without motion</span><b id="calm"></b><div class="bar"><i id="calm-bar"></i></div></div>
+      <div class="row"><span>Breathing line above the noise</span><b id="snr"></b><div class="bar"><i id="snr-bar"></i><u id="snr-limit"></u></div></div>
+    </section>
+    <section id="tune" aria-label="Thresholds">
+      <label>Motion threshold<output id="motion-out"></output><input id="motion-db" type="range" min="-12" max="12" value="0"></label>
+      <label>Breathing threshold<output id="line-out"></output><input id="line-db" type="range" min="12" max="30" value="12"></label>
+      <div class="pair"><button id="calibrate" title="Takes the last 5 s as a room without motion">Calibrate</button><button id="defaults" title="The board's own thresholds">Defaults</button></div>
+      <p id="tuned" class="note"></p>
+    </section>
+    <div class="meters">
+    <section class="meter"><h2>Variance</h2><b id="m-var"></b><div class="canvas"><canvas id="s-var"></canvas></div></section>
+    <section class="meter"><h2>Motion<small>0.5 to 5 Hz</small></h2><b id="m-motion"></b><div class="canvas"><canvas id="s-motion"></canvas></div></section>
+    <section class="meter"><h2>Breathing<small>0.15 to 0.45 Hz</small></h2><b id="m-breath"></b><div class="canvas"><canvas id="s-breath"></canvas></div></section>
+    <section class="meter"><h2>Power<small>0.04 to 5 Hz</small></h2><b id="m-power"></b><div class="canvas"><canvas id="s-power"></canvas></div></section>
+    </div>
+    <p class="note">Not for medical or safety use.</p>
+  </div>
+
+  <div class="screen">
+    <section class="plot" aria-label="Movement">
+      <div class="head"><h2>Movement</h2><div id="span" class="tabs small" role="group" aria-label="Time shown"><button data-seconds="30">30 s</button><button data-seconds="120">2 min</button><button data-seconds="600">10 min</button></div></div>
+      <div class="canvas"><canvas id="trace" role="img" aria-label="Movement over time, coloured by state"></canvas></div>
+      <dl id="facts">
+        <div><dt>Input</dt><dd id="input"></dd></div>
+        <div><dt>Level</dt><dd id="level"></dd></div>
+        <div><dt>Bursts</dt><dd id="impacts"></dd></div>
+        <div><dt>Reports</dt><dd id="counts"></dd></div>
+      </dl>
+    </section>
+    <section class="plot" aria-label="Subcarriers">
+      <div class="head"><h2 id="sub-title">Subcarriers</h2><span id="sub-scale"></span></div>
+      <div class="canvas"><canvas id="sub" role="img" aria-label="Movement per group of subcarriers over time"></canvas></div>
+    </section>
+    <section class="plot" aria-label="Frequency">
+      <div class="head"><h2>Frequency</h2><span id="band-scale"></span></div>
+      <div class="canvas"><canvas id="band" role="img" aria-label="Spectrum from 0.04 to 5 hertz over time, with the breathing rate as a line"></canvas></div>
+    </section>
+  </div>
+
+  <section id="data" aria-label="Data" hidden>
+    <div class="head"><div class="tabs small" role="group" aria-label="Data"><button id="show-json">JSON</button><button id="show-log">Board text</button></div><button id="copy">Copy</button></div>
+    <pre id="json" tabindex="0"></pre>
+    <div id="log" role="log" aria-label="Text from the board" tabindex="0" hidden></div>
+  </section>
+</main>
+
+<script>
+(() => {
+  'use strict';
+
+  /* ---------- SENSE1 lines ---------- */
+
+  class SenseError extends Error {}
+  const STATES = ['QUIET', 'PRESENT_STILL', 'MOVING', 'IMPACT_SPIKE'];
+  const CHANNELS = { csi: [1, 64], iq: [2, 2], scalar: [1, 1] };
+  const U32 = 2 ** 32 - 1;
+  const RANGE = {
+    seq: [0, U32], t_ms: [0, U32], calm_pct: [0, 100], breath_valid: [0, 1], breath_bpm_x10: [0, 275], snr_db_x10: [0, 600], impacts: [0, U32],
+    level_x10: [-(2 ** 31), 2 ** 31 - 1], var: [0, U32], motion: [0, U32], limit: [0, U32], breath: [0, U32], power: [0, U32],
+  };
+  const FIELDS = 'v,src,kind,n,seq,t_ms,state,calm_pct,breath_valid,breath_bpm_x10,snr_db_x10,impacts,level_x10,var,motion,limit,breath,power,trace,sub,band';
+
+  /* Takes one line and returns its fields, or throws. A damaged line must never end up as a rate on the screen. */
+  function parseSense(line) {
+    const need = (ok, what) => { if (!ok) throw new SenseError(what); };
+    const whole = (v, [low, high]) => Number.isInteger(v) && v >= low && v <= high;
+    const list = (v, length, range) => Array.isArray(v) && v.length === length && v.every((x) => whole(x, range));
+    need(line.startsWith('SENSE1 '), 'not a SENSE1 line');
+    const text = line.slice(7);
+    let d;
+    try { d = JSON.parse(text); } catch (e) { throw new SenseError('incomplete'); }
+    need(d !== null && typeof d === 'object' && Object.keys(d).join() === FIELDS, 'other fields than expected');
+    need(JSON.stringify(d) === text, 'not the compact form'); /* also finds fields that come twice */
+    need(d.v === 1, 'another version');
+    need(typeof d.src === 'string' && /^[A-Za-z0-9_-]{1,15}$/.test(d.src), 'bad src');
+    need(Object.hasOwn(CHANNELS, d.kind) && whole(d.n, CHANNELS[d.kind]), 'bad kind or n');
+    need(STATES.includes(d.state), 'bad state');
+    for (const name of Object.keys(RANGE)) need(whole(d[name], RANGE[name]), 'bad ' + name);
+    need(list(d.trace, 5, [-32768, 32767]) && list(d.sub, Math.min(d.n, 16), [0, 99]) && list(d.band, 16, [0, 99]), 'bad list');
+    if (d.breath_valid) need(d.breath_bpm_x10 >= 85 && d.snr_db_x10 >= 119 && d.calm_pct >= 98, 'a rate that did not pass the checks');
+    else need(d.breath_bpm_x10 === 0 && d.state !== 'PRESENT_STILL', 'a rate or a presence without a valid line');
+    return d;
+  }
+
+  /* Cuts what a board sends into reports and other text. A board drops bytes while nobody reads, so what it said before can have holes. That is no
+   * damage: it counts from the first whole report on. */
+  class LineReader {
+    constructor() { this.rest = ''; this.damaged = 0; this.whole = false; }
+    feed(text) {
+      const lines = (this.rest + text).split('\n'), out = [];
+      this.rest = lines.pop();
+      if (this.rest.length > 4096) { this.rest = ''; this.damaged++; } /* no line is that long */
+      for (const line of lines.map((l) => l.replace(/\r$/, ''))) {
+        const at = line.lastIndexOf('SENSE1 ');
+        if (at < 0) { if (line) out.push({ text: line }); continue; }
+        if (at > 0) this.damaged += line.startsWith('SENSE1 ') ? 1 : 0;
+        try {
+          out.push({ report: parseSense(line.slice(at)) });
+          if (!this.whole) Object.assign(this, { whole: true, damaged: 0 });
+        } catch (e) { if (!(e instanceof SenseError)) throw e; this.damaged++; }
+      }
+      return out;
+    }
+  }
+
+  /* A lower number, an earlier time or another input starts a new run. */
+  const follows = (last, r) => r.seq > last.seq && r.t_ms > last.t_ms && ['src', 'kind', 'n'].every((k) => r[k] === last[k]);
+
+  /* A report covers the half second before its t_ms. The next one can come much later: the board leaves reports out while the PC is slow, and a
+   * sensor can be silent for a while. So time always comes from t_ms and never from the number of reports. */
+  const EVERY = 500;
+  const reportAt = (reports, t) => reports.find((r) => r.t_ms >= t && r.t_ms - EVERY < t);
+  const missing = (reports) => reports.length ? reports.at(-1).seq - reports[0].seq + 1 - reports.length : 0;
+  const recent = (reports) => reports.filter((r) => r.t_ms > reports.at(-1).t_ms - 5000);
+
+  /* The same reports in pieces without a break. */
+  function stretches(reports) {
+    const out = [];
+    reports.forEach((r, i) => { if (i && r.t_ms - reports[i - 1].t_ms <= EVERY) out.at(-1).push(r); else out.push([r]); });
+    return out;
+  }
+
+  /* The reports of one run. */
+  class History {
+    constructor() { this.clear(); }
+    clear() { this.reports = []; this.lost = 0; this.total = 0; }
+    add(r) {
+      const last = this.reports.at(-1);
+      if (last && !follows(last, r)) this.clear();
+      else if (last) this.lost += r.seq - last.seq - 1;
+      this.reports.push(r);
+      this.total++;
+      if (this.reports.length > 10000) this.reports.splice(0, 1000);
+    }
+  }
+
+  /* The longest run in a log. */
+  function longestRun(reports) {
+    let best = [], run = [];
+    for (const r of reports) {
+      if (run.length && !follows(run.at(-1), r)) run = [];
+      run.push(r);
+      if (run.length > best.length) best = run;
+    }
+    return best;
+  }
+
+  /* Computed or measured? */
+  const computed = (r) => r.src === 'computed' || r.src === 'selfcheck';
+
+  /* ---------- Thresholds ---------- */
+
+  /* base: motion threshold from Calibrate, 0 for the board's own. motion: decibels on top of it. line: decibels a breathing line needs. */
+  const OWN = Object.freeze({ base: 0, motion: 0, line: 12 });
+  const limitOf = (r, tune) => (tune.base || r.limit) * 10 ** (tune.motion / 10);
+
+  /* What the page says about a report. With the board's own thresholds that is what the board says. A rate only ever comes from the board: the
+   * page can ask for a stronger line than the board, not for a weaker one. */
+  function verdict(r, tune) {
+    const line = r.breath_valid === 1 && (tune.line <= OWN.line || r.snr_db_x10 >= tune.line * 10);
+    const moves = tune.base || tune.motion ? r.motion > limitOf(r, tune) && r.motion > r.var / 2 : r.state === 'MOVING';
+    const state = r.state === 'IMPACT_SPIKE' ? r.state : moves ? 'MOVING' : line ? 'PRESENT_STILL' : 'QUIET';
+    return { state, bpm: state === 'PRESENT_STILL' ? r.breath_bpm_x10 / 10 : 0 };
+  }
+
+  /* Takes the last 5 s as quiet and puts the threshold above it like the board does: 4 times, or 8 times with few inputs, which vary more. */
+  function quietLimit(reports) {
+    const last = recent(reports), { kind, n } = last[0];
+    const mean = last.reduce((sum, r) => sum + r.motion, 0) / last.length;
+    return Math.max(kind === 'csi' ? 25 : 100, Math.round(mean * (n < 8 ? 8 : 4)));
+  }
+
+  /* Why there is no rate. */
+  function reason(r, tune) {
+    const { state, bpm } = verdict(r, tune);
+    if (bpm) return 'Average of the last 25.6 s';
+    if (r.breath_valid) return state === 'MOVING' ? 'Something moves' : 'The line is below your ' + tune.line + ' dB';
+    if (r.calm_pct < 98) return 'Needs 38 s without motion';
+    return r.snr_db_x10 < 120 ? 'No line stands out of the noise' : 'The line has to last longer';
+  }
+
+  const api = { SenseError, parseSense, LineReader, History, longestRun, stretches, reportAt, missing, computed, OWN, limitOf, verdict, quietLimit, reason };
+  if (typeof document === 'undefined') { module.exports = api; return; }
+
+  /* ---------- Page ---------- */
+
+  const $ = (id) => document.getElementById(id);
+  const COLOUR = { QUIET: '#c77dff', PRESENT_STILL: '#3ddc6b', MOVING: '#ffb224', IMPACT_SPIKE: '#ff5c4d' };
+  const METER = { var: '#ff4fd8', motion: '#ffb224', breath: '#3ddc6b', power: '#ffe600' };
+  const INK = { grid: '#1c1c1c', frame: '#303030', text: '#969696', cursor: '#8a8a8a', rate: '#ff4fd8' };
+  const NAME = { QUIET: 'Quiet', PRESENT_STILL: 'Present, still', MOVING: 'Moving', IMPACT_SPIKE: 'Burst' };
+  const MEANING = {
+    QUIET: 'No motion seen. Not proof of an empty room.',
+    PRESENT_STILL: 'One steady line. Most likely somebody breathes.',
+    MOVING: 'What moves, where and how many: unknown.',
+    IMPACT_SPIKE: 'A sudden burst, then calm. A door does it too.',
+  };
+  const EDGE = [1, 2, 3, 4, 5, 6, 8, 10, 12, 14, 18, 25, 36, 52, 74, 100, 128]; /* rf_sense_band_edge[], in bins of 10/256 Hz */
+  const LEFT = 48, BOTTOM = 18;
+  const live = new History();
+  const app = { ...api, mode: 'recorded', recording: [], damaged: 0, cursor: 0, passed: 0, playing: true, due: 0, span: 120, end: 0, ago: null, mark: null, tune: { ...OWN }, port: null, reader: null, live, dirty: true };
+
+  const put = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
+  const press = (id, on) => $(id).setAttribute('aria-pressed', on);
+  const say = (text, wide = false) => { put('status', text); $('status').classList.toggle('wide', wide); };
+
+  /* All reports up to now. In a replay, now can be up to app.passed ms after the last one.
+   * app.end is the time at the right edge of the plots, app.ago how many ms before that the pointer is, and app.mark what it marks. */
+  const past = () => app.mode === 'recorded' ? app.recording.slice(0, app.cursor + 1) : live.reports;
+  const place = (w, left) => (t) => w - (app.end - t) * (w - left) / (app.span * 1000);
+
+  /* From black through the given colours, as 64 pixels. */
+  function ramp(...stops) {
+    const colours = [[0, 0, 0], ...stops];
+    return Array.from({ length: 64 }, (_, i) => {
+      const x = i / 63 * (colours.length - 1), k = Math.min(colours.length - 2, Math.floor(x));
+      return [...colours[k].map((c, j) => Math.round(c + (colours[k + 1][j] - c) * (x - k))), 255];
+    });
+  }
+  const FIRE = ramp([74, 8, 74], [196, 32, 96], [255, 110, 48], [255, 206, 50], [255, 250, 214]);
+  const LEAF = ramp([4, 58, 26], [18, 142, 66], [61, 220, 107], [204, 240, 56], [255, 252, 206]);
+
+  /* A canvas in device pixels, cleared. Coordinates are CSS pixels. */
+  function surface(id) {
+    const c = $(id), w = c.clientWidth, h = c.clientHeight, dpr = window.devicePixelRatio || 1;
+    if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+    const g = c.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, w, h);
+    g.font = '11px ' + getComputedStyle(document.documentElement).getPropertyValue('--mono');
+    g.textBaseline = 'middle';
+    g.lineJoin = 'round';
+    return { g, w, h };
+  }
+
+  function timeAxis(g, w, h) {
+    const every = { 30: 5, 120: 30, 600: 120 }[app.span];
+    g.fillStyle = INK.text;
+    g.strokeStyle = INK.grid;
+    g.textAlign = 'center';
+    for (let s = 0; s <= app.span; s += every) {
+      const x = w - (w - LEFT) * s / app.span;
+      g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h - BOTTOM); g.stroke();
+      g.fillText(s ? '-' + (s < 120 ? s + ' s' : s / 60 + ' min') : 'now', Math.min(w - 11, Math.max(LEFT + 12, x)), h - 6);
+    }
+  }
+
+  /* The same moment in every plot. */
+  function crosshair(g, w, h, left, label) {
+    if (!app.mark) return;
+    const x = place(w, left)(app.mark.t);
+    g.strokeStyle = INK.cursor;
+    g.lineWidth = 1;
+    g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke();
+    if (!label) return;
+    const text = '-' + (app.mark.ago / 1000).toFixed(1) + ' s', wide = g.measureText(text).width + 14, at = x + wide + 6 > w ? x - wide - 6 : x + 6;
+    g.fillStyle = '#121212';
+    g.strokeStyle = INK.frame;
+    g.beginPath(); g.roundRect(at, 4, wide, 20, 6); g.fill(); g.stroke();
+    g.fillStyle = '#f4f4f4';
+    g.textAlign = 'center';
+    g.fillText(text, at + wide / 2, 14.5);
+  }
+
+  function drawTrace(reports) {
+    const { g, w, h } = surface('trace'), ph = h - BOTTOM - 6, mid = ph / 2, x = place(w, LEFT);
+    const most = reports.reduce((m, r) => Math.max(m, ...r.trace.map(Math.abs)), 60);
+    timeAxis(g, w, h);
+    g.strokeStyle = INK.frame;
+    g.beginPath(); g.moveTo(LEFT, mid); g.lineTo(w, mid); g.stroke();
+    g.lineWidth = 1.5;
+    const drawPart = (part, colour) => {
+      if (!part.length) return;
+      const from = part[0][0], to = part.at(-1)[0];
+      g.strokeStyle = g.fillStyle = colour;
+      g.fillRect(from, ph + 2, to - from, 4);
+      g.beginPath(); g.moveTo(...part[0]); part.forEach((p) => g.lineTo(...p)); g.stroke();
+      g.lineTo(to, mid); g.lineTo(from, mid);
+      g.globalAlpha = 0.18;
+      g.fill();
+      g.globalAlpha = 1;
+    };
+    for (const stretch of stretches(reports)) {
+      let part = [], colour = '';
+      for (const r of stretch) {
+        const now = COLOUR[verdict(r, app.tune).state];
+        if (now !== colour) { drawPart(part, colour); part = part.slice(-1); colour = now; }
+        r.trace.forEach((v, k) => part.push([x(r.t_ms - EVERY + (k + 1) * 100), mid - v / most * (mid - 4)]));
+      }
+      drawPart(part, colour);
+    }
+    crosshair(g, w, h - BOTTOM, LEFT, true);
+  }
+
+  /* labels: [row, text] from the bottom. more: draws on top. Returns the range of the colours. */
+  function drawCells(id, reports, colours, labels, more = () => {}) {
+    const { g, w, h } = surface(id), ph = h - BOTTOM, x = place(w, LEFT);
+    timeAxis(g, w, h);
+    if (!reports.length) return '';
+    const count = new Array(100).fill(0), rows = reports[0][id].length, cells = rows * reports.length;
+    for (const r of reports) for (const v of r[id]) count[v]++;
+    const quantile = (q) => { let n = 0; return count.findIndex((c) => (n += c) > cells * q); };
+    const low = quantile(0.1), high = Math.max(low + 12, quantile(0.995));
+    const tall = ph / rows;
+    /* One pixel per value, made larger without smoothing, and each stretch put where its time is. */
+    const picture = new OffscreenCanvas(reports.length, rows), p = picture.getContext('2d'), pixels = p.createImageData(reports.length, rows);
+    reports.forEach((r, i) => r[id].forEach((v, k) => pixels.data.set(colours[Math.max(0, Math.min(63, Math.round((v - low) / (high - low) * 63)))], 4 * ((rows - 1 - k) * reports.length + i))));
+    p.putImageData(pixels, 0, 0);
+    g.imageSmoothingEnabled = false;
+    let done = 0;
+    for (const stretch of stretches(reports)) {
+      const from = x(stretch[0].t_ms - EVERY);
+      g.drawImage(picture, done, 0, stretch.length, rows, from, 0, x(stretch.at(-1).t_ms) - from, ph);
+      done += stretch.length;
+    }
+    g.fillStyle = INK.text;
+    g.textAlign = 'right';
+    for (const [row, text] of labels) g.fillText(text, LEFT - 9, Math.min(ph - 6, Math.max(6, ph - row * tall)));
+    more({ g, ph, tall, x });
+    crosshair(g, w, ph, LEFT, false);
+    return low + ' to ' + high + ' dB';
+  }
+
+  /* Where a frequency lies between the uneven bands. */
+  function row(hz) {
+    const bin = hz * 25.6 + 0.5, k = EDGE.findIndex((_, i) => bin < EDGE[i + 1]);
+    return k + (bin - EDGE[k]) / (EDGE[k + 1] - EDGE[k]);
+  }
+
+  function drawBreath(reports, { g, ph, tall, x }) {
+    const top = ph - 8 * tall + 1, end = ph - 3 * tall - 1;
+    g.strokeStyle = g.fillStyle = COLOUR.PRESENT_STILL;
+    g.lineWidth = 2;
+    g.beginPath(); g.moveTo(LEFT, top); g.lineTo(LEFT - 5, top); g.lineTo(LEFT - 5, end); g.lineTo(LEFT, end); g.stroke();
+    g.fillText('27', LEFT - 9, top + 3);
+    g.fillText('/min', LEFT - 9, (top + end) / 2);
+    g.fillText('9', LEFT - 9, end - 3);
+    g.beginPath();
+    for (const stretch of stretches(reports)) {
+      let on = false;
+      for (const r of stretch) {
+        const { bpm } = verdict(r, app.tune);
+        if (bpm) { const y = ph - row(bpm / 60) * tall; if (!on) g.moveTo(x(r.t_ms - EVERY), y); g.lineTo(x(r.t_ms), y); }
+        on = bpm > 0;
+      }
+    }
+    for (const [colour, wide] of [['#000', 5], [INK.rate, 2.5]]) { g.strokeStyle = colour; g.lineWidth = wide; g.stroke(); }
+  }
+
+  /* Powers go over many decades, so the height is their logarithm, over what is in view and at least a factor of 30. */
+  function drawMeter(name, reports) {
+    const { g, w, h } = surface('s-' + name), x = place(w, 0), log = (v) => Math.log10(Math.max(1, v));
+    if (!reports.length) return;
+    const all = reports.map((r) => log(r[name])).concat(name === 'motion' ? reports.map((r) => log(limitOf(r, app.tune))) : []);
+    const low = Math.min(...all), high = Math.max(low + 1.5, ...all), y = (v) => h - 2 - (log(v) - low) / (high - low) * (h - 5);
+    for (const stretch of stretches(reports)) {
+      const from = x(stretch[0].t_ms - EVERY), to = x(stretch.at(-1).t_ms);
+      const line = (value) => { g.beginPath(); g.moveTo(from, y(value(stretch[0]))); for (const r of stretch) g.lineTo(x(r.t_ms - EVERY / 2), y(value(r))); g.lineTo(to, y(value(stretch.at(-1)))); };
+      g.strokeStyle = g.fillStyle = METER[name];
+      g.lineWidth = 1.5;
+      line((r) => r[name]);
+      g.stroke();
+      g.lineTo(to, h); g.lineTo(from, h);
+      g.globalAlpha = 0.18;
+      g.fill();
+      g.globalAlpha = 1;
+      if (name === 'motion') { g.strokeStyle = '#f4f4f4'; g.lineWidth = 1; g.setLineDash([3, 3]); line((r) => limitOf(r, app.tune)); g.stroke(); g.setLineDash([]); }
+    }
+    crosshair(g, w, h, 0, false);
+  }
+
+  /* The report as JSON, one field per line. */
+  function drawJson(r) {
+    if ($('data').hidden || app.inJson === r) return;
+    app.inJson = r;
+    const span = (kind, text) => { const e = document.createElement('span'); e.className = kind; e.textContent = text; return e; };
+    const fields = r ? Object.entries(r) : [];
+    $('json').replaceChildren(...fields.flatMap(([k, v], i) => [(i ? ',\n' : '{\n') + '  "' + k + '": ', span(typeof v === 'string' ? 'string' : 'number', JSON.stringify(v).replaceAll(',', ', '))]), r ? '\n}' : '');
+  }
+
+  function draw() {
+    const all = past(), newest = all.at(-1), { tune } = app;
+    app.end = newest ? newest.t_ms + (app.mode === 'recorded' ? app.passed : 0) : 0;
+    const reports = all.filter((r) => r.t_ms - EVERY >= app.end - app.span * 1000), moment = app.end - (app.ago ?? 0), r = reportAt(reports, moment);
+    app.mark = app.ago === null ? null : r ? { t: r.t_ms - EVERY / 2, ago: app.end - r.t_ms } : { t: moment, ago: app.ago };
+    const v = r ? verdict(r, tune) : null, own = !tune.base && !tune.motion && tune.line === OWN.line;
+    app.dirty = false;
+
+    $('state').style.color = v && v.state !== 'QUIET' ? COLOUR[v.state] : '';
+    put('state', v ? NAME[v.state] : 'No data');
+    put('meaning', v ? MEANING[v.state] : newest ? 'No report for this moment.' : app.port ? 'The port is open.' : '');
+    put('bpm', v && v.bpm ? v.bpm.toFixed(1) : '--');
+    $('bpm').style.color = v && v.bpm ? COLOUR.PRESENT_STILL : '#4a4a4a';
+    put('why', r ? reason(r, tune) : '');
+    put('calm', r ? r.calm_pct + ' %' : '');
+    $('calm-bar').style.width = (r ? r.calm_pct : 0) + '%';
+    $('calm-bar').className = r && r.calm_pct >= 98 ? 'good' : '';
+    put('snr', r ? (r.snr_db_x10 / 10).toFixed(1) + ' dB' : '');
+    $('snr-bar').style.width = (r ? Math.min(100, r.snr_db_x10 / 3) : 0) + '%';
+    $('snr-bar').className = r && r.snr_db_x10 >= tune.line * 10 ? 'good' : '';
+    $('snr-limit').style.left = `calc(${tune.line / 0.3}% - 1px)`;
+
+    put('motion-out', newest ? Math.round(limitOf(r ?? newest, tune)).toLocaleString('en-US') + (tune.motion ? ` (${tune.motion > 0 ? '+' : ''}${tune.motion} dB)` : '') : '');
+    put('line-out', tune.line + ' dB');
+    $('motion-db').value = tune.motion;
+    $('line-db').value = tune.line;
+    put('tuned', own ? "The board's own thresholds" : 'Your thresholds, only on this page');
+    $('calibrate').disabled = recent(all).length < 10;
+    $('defaults').disabled = own;
+
+    for (const name of Object.keys(METER)) { put('m-' + name, r ? r[name].toLocaleString('en-US') : ''); $('m-' + name).style.color = METER[name]; drawMeter(name, reports); }
+    $('m-var').parentElement.parentElement.title = 'Variance over 1.6 s: all movement. Motion over 1.6 s, with its threshold. Breathing and power over 25.6 s. In ' +
+      (newest && newest.kind !== 'csi' ? 'hundredths of a squared input step' : 'millionths of the mean amplitude squared');
+    put('input', newest ? { csi: newest.n + ' subcarriers', iq: 'I and Q', scalar: 'one value' }[newest.kind] + ', ' + newest.src : '--');
+    put('level', r ? (r.level_x10 / 10).toFixed(1) : '--');
+    put('impacts', r ? String(r.impacts) : '--');
+    const count = app.mode === 'recorded' ? { total: all.length, lost: missing(all), damaged: app.damaged } : { total: live.total, lost: live.lost, damaged: app.lines ? app.lines.damaged : 0 };
+    put('counts', count.total + (count.lost ? ', ' + count.lost + ' lost' : '') + (count.damaged ? ', ' + count.damaged + ' damaged' : ''));
+    put('clock', r || (newest && moment > 0) ? ((r ? r.t_ms : moment) / 1000).toFixed(1) + ' s' : '');
+
+    drawTrace(reports);
+    put('sub-title', newest && newest.kind !== 'csi' ? 'Inputs' : 'Subcarriers');
+    put('sub-scale', drawCells('sub', reports, FIRE, !newest ? [] : newest.kind === 'csi' ? [[0.4, '1'], [newest.sub.length - 0.4, String(newest.n)]] : newest.kind === 'iq' ? [[0.5, 'I'], [1.5, 'Q']] : []));
+    put('band-scale', drawCells('band', reports, LEAF, [[row(0.6), '0.6'], [row(1.2), '1.2'], [row(2.4), '2.4'], [row(4.7), '5 Hz']], (plot) => drawBreath(reports, plot)));
+    drawJson(r);
+
+    const made = newest && computed(newest), text = !newest ? (app.port ? 'PORT OPEN' : 'NO DATA') : app.mode === 'recorded' ? 'RECORDED' : newest.src === 'selfcheck' ? 'SELF-CHECK' : 'LIVE';
+    put('badge', text + (made ? ': COMPUTED, NOT MEASURED' : newest ? ': ' + newest.src : ''));
+    $('badge').className = made ? 'computed' : newest && app.mode === 'live' ? 'live' : '';
+    press('to-live', app.mode === 'live');
+    press('to-recorded', app.mode === 'recorded');
+    $('replay').hidden = app.mode !== 'recorded';
+    $('run').hidden = app.mode !== 'live' || !app.port || (live.reports.length > 0 && live.reports.at(-1).src.startsWith('csi'));
+    put('run', sensing() ? 'Stop' : 'Start');
+    $('save').disabled = !all.length;
+    $('seek').value = app.cursor;
+    put('play', app.playing ? 'Pause' : app.cursor < app.recording.length - 1 ? 'Play' : 'Replay');
+    document.querySelectorAll('#span button').forEach((b) => b.setAttribute('aria-pressed', Number(b.dataset.seconds) === app.span));
+    press('to-data', !$('data').hidden);
+    press('show-json', $('log').hidden);
+    press('show-log', !$('log').hidden);
+  }
+
+  /* ---------- Recordings and logs ---------- */
+
+  function show(reports, damaged, cursor = 0) {
+    Object.assign(app, { mode: 'recorded', recording: reports, damaged, cursor, passed: 0, playing: cursor === 0, due: performance.now(), dirty: true });
+    $('seek').max = reports.length - 1;
+    say('');
+  }
+  function load(name) {
+    if (name === 'extra') show(app.extra.run, app.extra.damaged);
+    else show(new LineReader().feed($('recording-' + name).textContent.trim() + '\n').map((x) => x.report), 0);
+  }
+  /* One more entry in the list: an opened log, or the last session of a board. */
+  function addRecording(name, run, damaged, cursor) {
+    const option = $('which').querySelector('[value=extra]') ?? $('which').appendChild(new Option('', 'extra'));
+    option.text = name;
+    option.selected = true;
+    app.extra = { run, damaged };
+    show(run, damaged, cursor);
+  }
+  function seek(i) { Object.assign(app, { cursor: Math.max(0, Math.min(app.recording.length - 1, i)), passed: 0, playing: false, dirty: true }); }
+
+  /* Everything that a serial program saved can be opened: only the longest run of reports counts. */
+  async function openLog(file) {
+    const lines = new LineReader(), run = longestRun(lines.feed(await file.text() + '\n').filter((x) => x.report).map((x) => x.report));
+    if (!run.length) throw new Error(file.name + ' has no SENSE1 line');
+    addRecording(file.name, run, lines.damaged);
+  }
+
+  function saveLog() {
+    const reports = app.mode === 'recorded' ? app.recording : live.reports, link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob(reports.map((r) => 'SENSE1 ' + JSON.stringify(r) + '\n'), { type: 'text/plain' }));
+    link.download = 'rf-sense-' + reports[0].src + '-' + new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-') + '.log';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  }
+
+  function frame(now) {
+    if (app.mode === 'recorded' && app.playing) {
+      const every = EVERY / Number($('speed').value);
+      if (now - app.due > 2000) app.due = now; /* the tab was in the background */
+      while (now >= app.due && app.playing) {
+        app.due += every;
+        app.dirty = true;
+        const next = app.recording[app.cursor + 1];
+        if (!next) app.playing = false;
+        else if (next.t_ms - app.recording[app.cursor].t_ms <= app.passed + EVERY) Object.assign(app, { cursor: app.cursor + 1, passed: 0 });
+        else app.passed += EVERY; /* nothing was reported then */
+      }
+    }
+    if (app.dirty) draw();
+    requestAnimationFrame(frame);
+  }
+
+  /* ---------- Board ---------- */
+
+  /* The bare-metal image senses from G on until the next key. */
+  const sensing = () => app.port !== null && live.reports.length > 0 && !computed(live.reports.at(-1)) && performance.now() - app.heard < 2000;
+
+  function note(text) {
+    const box = $('log'), line = document.createElement('div');
+    line.textContent = text.slice(0, 300);
+    box.append(line);
+    while (box.childElementCount > 300) box.firstChild.remove();
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function receive(bytes) {
+    let text = '';
+    for (const b of bytes) text += String.fromCharCode(b);
+    for (const item of app.lines.feed(text)) {
+      if (!item.report) { note(item.text.replace(/[^\x20-\x7e]/g, '.')); continue; }
+      live.add(item.report);
+      app.heard = performance.now();
+      say('');
+    }
+    app.dirty = true;
+  }
+
+  /* A break on the line ends a stream but not the port: then port.readable holds a new one. It is null once the board is gone. Chrome also takes it for
+   * gone if a read comes back empty. On Linux that happens at once after esptool, which leaves the port set to that (min 0). */
+  async function listen(port) {
+    while (app.port === port && port.readable) {
+      const reader = app.reader = port.readable.getReader();
+      try { for (;;) { const { value, done } = await reader.read(); if (done) break; receive(value); } } catch (e) { app.fault = e; } finally { reader.releaseLock(); }
+    }
+    if (app.port !== port) return;
+    const atOnce = performance.now() - app.opened < 2000 && navigator.userAgent.includes('Linux');
+    await disconnect();
+    say(atOnce ? 'The port closed at once. After esptool on Linux, run stty -F PORT min 1 and connect again.' : 'The board is gone.', atOnce);
+  }
+
+  async function connect() {
+    const port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 115200, bufferSize: 16384 });
+    live.clear();
+    $('log').replaceChildren();
+    Object.assign(app, { mode: 'live', port, lines: new LineReader(), heard: 0, opened: performance.now() });
+    say('Start reads the ADC of an ESP32, S3 or C3. The CSI example sends by itself.');
+    listen(port);
+  }
+
+  /* From now on what the board sent is a recording: to look at, to replay and to save. */
+  async function disconnect() {
+    const { port, reader } = app;
+    app.port = null;
+    try { await reader.cancel(); } catch (e) { /* already gone */ }
+    try { await port.close(); } catch (e) { /* unplugged */ }
+    put('connect', 'Connect board');
+    if (live.reports.length) addRecording('Board, ' + new Date().toTimeString().slice(0, 5), [...live.reports], app.lines.damaged, live.reports.length - 1);
+    else load($('which').value);
+  }
+
+  async function send(letter) {
+    const writer = app.port.writable.getWriter();
+    try { await writer.write(Uint8Array.of(letter.charCodeAt(0))); } finally { writer.releaseLock(); }
+  }
+
+  /* One action at a time. Its error ends up in the status line. */
+  const act = (work) => async () => {
+    if (app.busy) return;
+    app.busy = true;
+    try { await work(); } catch (e) { if (e.name !== 'NotFoundError') say('That failed: ' + e.message); } /* NotFoundError: nobody picked a port */
+    put('connect', app.port ? 'Disconnect' : 'Connect board');
+    app.busy = false;
+    app.dirty = true;
+  };
+
+  const on = (id, event, work) => $(id).addEventListener(event, (e) => { work(e); app.dirty = true; });
+  on('connect', 'click', act(() => app.port ? disconnect() : connect()));
+  on('run', 'click', act(() => send(sensing() ? 'S' : 'G')));
+  on('to-live', 'click', act(async () => { if (app.port) app.mode = 'live'; else await connect(); }));
+  on('to-recorded', 'click', () => { app.mode = 'recorded'; app.due = performance.now(); });
+  on('which', 'change', () => load($('which').value));
+  on('seek', 'input', () => seek(Number($('seek').value)));
+  on('play', 'click', () => {
+    if (!app.playing && app.cursor === app.recording.length - 1) app.cursor = 0;
+    Object.assign(app, { playing: !app.playing, due: performance.now() });
+  });
+  on('save', 'click', saveLog);
+  on('copy', 'click', act(async () => { await navigator.clipboard.writeText($('log').hidden ? JSON.stringify(app.inJson) : $('log').innerText); say('Copied'); }));
+  on('file', 'change', act(async () => { const file = $('file').files[0]; $('file').value = ''; if (file) await openLog(file); }));
+  document.addEventListener('dragover', (e) => e.preventDefault());
+  document.addEventListener('drop', (e) => { e.preventDefault(); const file = e.dataTransfer.files[0]; if (file) act(() => openLog(file))(); });
+  on('motion-db', 'input', () => { app.tune.motion = Number($('motion-db').value); });
+  on('line-db', 'input', () => { app.tune.line = Number($('line-db').value); });
+  on('calibrate', 'click', () => { Object.assign(app.tune, { base: quietLimit(past()), motion: 0 }); });
+  on('defaults', 'click', () => { app.tune = { ...OWN }; });
+  on('span', 'click', (e) => { if (e.target.dataset.seconds) app.span = Number(e.target.dataset.seconds); });
+  on('to-data', 'click', () => { $('data').hidden = !$('data').hidden; });
+  on('show-json', 'click', () => { $('log').hidden = true; $('json').hidden = false; });
+  on('show-log', 'click', () => { $('log').hidden = false; $('json').hidden = true; });
+  for (const c of document.querySelectorAll('canvas')) {
+    const left = c.id.startsWith('s-') ? 0 : LEFT;
+    c.addEventListener('pointermove', (e) => { const ago = (c.clientWidth - e.offsetX) / (c.clientWidth - left) * app.span * 1000; Object.assign(app, { ago: ago >= 0 && ago < app.span * 1000 ? ago : null, dirty: true }); });
+    c.addEventListener('pointerleave', () => Object.assign(app, { ago: null, dirty: true }));
+  }
+  addEventListener('resize', () => { app.dirty = true; });
+  if (!('serial' in navigator)) for (const id of ['connect', 'to-live']) { $(id).disabled = true; $(id).title = 'This browser has no Web Serial. Use Chrome or Edge on a computer.'; }
+  setInterval(() => { if (app.port) app.dirty = true; }, 1000); /* Start and Stop change when the reports end */
+
+  Object.assign(app, { seek, load, draw });
+  globalThis.RfSense = app;
+  addEventListener('DOMContentLoaded', () => { load('room'); requestAnimationFrame(frame); });
+})();
+</script>
+
+<!-- Printed by build/host_rf_sense_asan --session room and --session noise, see baremetal/tests/test_rf_sense.c -->
+<script type="text/plain" id="recording-room">
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":0,"t_ms":500,"state":"QUIET","calm_pct":1,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":262,"var":216,"motion":164,"limit":657,"breath":0,"power":0,"trace":[0,0,37,557,319],"sub":[40,39,38,43,41,40,39,33,39,45,36,40,43,39,40,42],"band":[2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":1,"t_ms":1000,"state":"QUIET","calm_pct":2,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":256,"var":469,"motion":373,"limit":1492,"breath":0,"power":0,"trace":[373,108,173,250,372],"sub":[42,43,42,44,41,40,39,42,42,38,41,41,39,42,39,42],"band":[10,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":2,"t_ms":1500,"state":"QUIET","calm_pct":3,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":253,"var":725,"motion":589,"limit":2359,"breath":0,"power":0,"trace":[374,259,245,137,311],"sub":[43,40,40,39,41,40,40,43,42,42,41,39,41,42,43,41],"band":[15,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":3,"t_ms":2000,"state":"QUIET","calm_pct":5,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":255,"var":815,"motion":694,"limit":2776,"breath":0,"power":0,"trace":[123,198,60,31,188],"sub":[39,42,40,42,42,39,40,39,41,42,42,41,40,42,41,43],"band":[16,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":4,"t_ms":2500,"state":"QUIET","calm_pct":6,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":256,"var":788,"motion":713,"limit":2853,"breath":0,"power":0,"trace":[57,-215,7,280,-11],"sub":[41,42,41,42,41,41,35,41,40,42,41,40,39,41,44,41],"band":[16,4,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":5,"t_ms":3000,"state":"QUIET","calm_pct":7,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":258,"var":757,"motion":686,"limit":2747,"breath":0,"power":0,"trace":[216,275,254,137,-17],"sub":[39,42,42,42,40,42,42,40,39,45,39,43,39,41,40,34],"band":[18,7,2,0,0,0,0,0,0,0,0,0,0,0,0,0]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":6,"t_ms":3500,"state":"QUIET","calm_pct":9,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":254,"var":743,"motion":690,"limit":2744,"breath":0,"power":0,"trace":[257,18,-22,82,178],"sub":[41,40,41,39,41,41,39,40,42,40,41,43,40,42,39,42],"band":[19,9,5,3,2,1,0,0,0,0,0,0,0,0,0,0]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":7,"t_ms":4000,"state":"QUIET","calm_pct":10,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":251,"var":774,"motion":703,"limit":2744,"breath":0,"power":0,"trace":[245,-53,121,5,257],"sub":[42,42,39,41,42,41,44,42,42,43,44,42,39,41,41,42],"band":[19,12,8,6,5,4,3,1,0,0,0,0,0,0,0,0]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":8,"t_ms":4500,"state":"QUIET","calm_pct":11,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":253,"var":839,"motion":753,"limit":2747,"breath":0,"power":1,"trace":[260,161,54,28,-22],"sub":[41,42,39,42,42,41,42,43,44,43,42,40,42,44,42,37],"band":[20,13,9,8,7,6,5,4,2,0,0,0,0,0,0,0]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":9,"t_ms":5000,"state":"QUIET","calm_pct":13,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":251,"var":876,"motion":793,"limit":2751,"breath":0,"power":1,"trace":[169,-108,307,-107,274],"sub":[41,41,42,43,43,39,41,41,40,42,41,42,42,41,41,41],"band":[20,15,11,10,9,8,7,6,4,0,0,0,0,0,0,0]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":10,"t_ms":5500,"state":"QUIET","calm_pct":14,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":251,"var":829,"motion":753,"limit":2754,"breath":0,"power":1,"trace":[120,58,59,264,190],"sub":[42,38,39,42,41,37,41,41,41,39,40,41,40,42,42,41],"band":[21,16,13,11,10,10,9,7,6,1,0,0,1,0,0,0]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":11,"t_ms":6000,"state":"QUIET","calm_pct":15,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":254,"var":800,"motion":719,"limit":2755,"breath":0,"power":2,"trace":[126,37,1,-13,64],"sub":[41,41,40,40,42,44,41,41,41,43,41,42,41,42,40,41],"band":[20,17,14,13,12,11,10,9,7,3,1,2,3,0,0,0]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":12,"t_ms":6500,"state":"QUIET","calm_pct":17,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":253,"var":784,"motion":694,"limit":2753,"breath":0,"power":3,"trace":[165,13,113,42,115],"sub":[41,38,43,43,38,42,44,41,42,41,42,43,42,41,40,40],"band":[20,18,15,14,13,12,11,10,9,4,2,3,4,0,0,0]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":13,"t_ms":7000,"state":"QUIET","calm_pct":18,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":252,"var":800,"motion":712,"limit":2753,"breath":0,"power":3,"trace":[-68,-159,-21,290,-13],"sub":[41,42,39,42,39,40,45,40,42,42,41,41,40,42,41,40],"band":[20,19,16,15,14,13,12,11,10,5,4,4,5,1,0,2]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":14,"t_ms":7500,"state":"QUIET","calm_pct":19,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":254,"var":815,"motion":736,"limit":2755,"breath":1,"power":4,"trace":[83,64,-30,118,143],"sub":[42,42,37,38,42,42,39,40,42,42,40,42,40,44,41,42],"band":[20,20,17,16,15,14,13,13,11,6,5,5,6,2,1,3]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":15,"t_ms":8000,"state":"QUIET","calm_pct":20,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":256,"var":797,"motion":713,"limit":2756,"breath":1,"power":5,"trace":[59,176,-136,163,-75],"sub":[39,41,39,44,41,38,40,41,41,42,40,38,42,45,41,38],"band":[20,20,18,17,16,15,14,14,12,7,6,6,7,3,2,4]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":16,"t_ms":8500,"state":"MOVING","calm_pct":0,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":220,"var":4292,"motion":4117,"limit":2770,"breath":1,"power":6,"trace":[-293,54,664,272,-638],"sub":[49,53,54,52,54,54,53,54,54,54,54,53,54,52,52,49],"band":[20,21,19,17,16,16,15,14,12,8,7,7,8,4,3,5]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":17,"t_ms":9000,"state":"MOVING","calm_pct":0,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":214,"var":8754,"motion":8907,"limit":2770,"breath":2,"power":7,"trace":[-600,-6,488,566,362],"sub":[52,52,51,53,55,55,56,55,54,54,54,55,55,54,53,54],"band":[20,22,19,18,17,17,16,15,13,9,8,8,9,5,4,6]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":18,"t_ms":9500,"state":"MOVING","calm_pct":0,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":208,"var":13483,"motion":13890,"limit":2770,"breath":2,"power":8,"trace":[-505,-693,426,557,378],"sub":[55,55,55,55,54,53,53,52,54,56,56,55,55,54,52,51],"band":[20,22,20,18,17,17,16,16,14,9,9,8,10,6,5,7]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":19,"t_ms":10000,"state":"MOVING","calm_pct":0,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":211,"var":18728,"motion":19531,"limit":2770,"breath":2,"power":10,"trace":[-87,-350,-513,505,1050],"sub":[55,55,55,57,57,57,58,58,56,57,57,57,56,56,55,54],"band":[20,23,21,19,18,18,17,16,15,10,10,9,10,7,6,8]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":20,"t_ms":10500,"state":"MOVING","calm_pct":0,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":204,"var":20643,"motion":21610,"limit":2770,"breath":2,"power":11,"trace":[-247,-567,-223,-135,383],"sub":[52,53,56,53,55,55,55,55,53,56,56,56,56,55,55,54],"band":[21,23,21,19,18,18,17,17,15,10,10,9,11,8,6,9]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":21,"t_ms":11000,"state":"MOVING","calm_pct":0,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":203,"var":19171,"motion":20416,"limit":2770,"breath":3,"power":12,"trace":[799,-317,-1083,-157,525],"sub":[55,56,54,54,55,56,57,55,53,54,54,53,54,55,52,52],"band":[22,24,21,19,18,18,17,17,16,11,11,10,12,9,7,9]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":22,"t_ms":11500,"state":"MOVING","calm_pct":0,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":205,"var":19376,"motion":20975,"limit":2770,"breath":3,"power":14,"trace":[306,30,-283,-1165,197],"sub":[55,55,56,56,57,57,58,57,56,57,57,57,57,55,55,53],"band":[24,24,21,19,19,19,18,17,16,11,12,10,13,10,8,10]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":23,"t_ms":12000,"state":"MOVING","calm_pct":0,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":203,"var":19563,"motion":20644,"limit":2770,"breath":3,"power":16,"trace":[847,341,-152,-330,-404],"sub":[54,53,53,53,52,52,53,53,56,53,53,52,52,52,55,56],"band":[24,25,22,19,19,19,18,18,16,12,12,10,14,11,9,11]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":24,"t_ms":12500,"state":"MOVING","calm_pct":0,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":209,"var":19380,"motion":20451,"limit":2770,"breath":3,"power":18,"trace":[58,832,291,-600,-643],"sub":[55,54,55,56,57,57,56,57,54,55,56,57,56,56,54,52],"band":[25,25,22,19,19,19,18,18,17,12,12,11,15,11,9,11]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":25,"t_ms":13000,"state":"MOVING","calm_pct":0,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":206,"var":19949,"motion":21154,"limit":2792,"breath":3,"power":21,"trace":[-69,363,580,191,-865],"sub":[53,54,56,56,56,57,57,57,55,56,57,57,56,56,54,54],"band":[25,25,22,19,19,19,18,18,17,12,13,11,16,12,10,12]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":26,"t_ms":13500,"state":"MOVING","calm_pct":0,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":207,"var":19592,"motion":21068,"limit":2792,"breath":3,"power":23,"trace":[-542,754,679,255,-61],"sub":[53,51,52,54,56,55,56,55,53,54,54,54,54,54,54,54],"band":[25,25,21,19,19,20,18,18,17,12,13,11,18,12,11,12]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":27,"t_ms":14000,"state":"MOVING","calm_pct":0,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":205,"var":18823,"motion":20062,"limit":2792,"breath":3,"power":27,"trace":[-876,-357,703,929,-61],"sub":[56,55,56,56,55,55,57,57,56,56,56,56,55,55,54,54],"band":[25,25,21,19,19,20,18,18,17,13,13,11,19,13,12,12]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":28,"t_ms":14500,"state":"MOVING","calm_pct":0,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":213,"var":19413,"motion":20676,"limit":2792,"breath":3,"power":30,"trace":[-403,-133,-187,494,512],"sub":[54,54,54,54,56,56,57,57,55,56,57,57,55,56,54,54],"band":[25,25,21,19,18,20,18,18,17,13,13,11,20,14,13,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":29,"t_ms":15000,"state":"MOVING","calm_pct":0,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":208,"var":19416,"motion":20337,"limit":2792,"breath":3,"power":35,"trace":[-661,-643,102,463,443],"sub":[52,53,54,54,54,53,54,53,51,55,55,55,54,52,52,52],"band":[25,25,21,19,18,20,18,18,17,13,14,11,22,14,14,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":30,"t_ms":15500,"state":"MOVING","calm_pct":0,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":205,"var":18908,"motion":20008,"limit":2792,"breath":3,"power":41,"trace":[342,-680,-930,120,874],"sub":[56,56,56,55,57,57,57,58,56,56,57,56,56,55,55,54],"band":[26,25,20,19,17,19,18,18,17,13,14,11,23,15,15,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":31,"t_ms":16000,"state":"MOVING","calm_pct":0,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":203,"var":20332,"motion":21634,"limit":2792,"breath":3,"power":48,"trace":[119,-489,-407,-740,460],"sub":[53,54,54,56,56,57,57,57,56,56,56,58,56,56,56,54],"band":[26,25,20,18,16,19,18,17,17,12,14,12,24,15,16,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":32,"t_ms":16500,"state":"MOVING","calm_pct":0,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":242,"var":19247,"motion":20540,"limit":2792,"breath":2,"power":56,"trace":[939,8,-717,-411,-104],"sub":[53,53,53,52,53,53,53,55,52,50,51,52,53,53,52,54],"band":[26,25,19,18,15,19,17,17,18,13,14,12,25,15,16,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":33,"t_ms":17000,"state":"MOVING","calm_pct":0,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":255,"var":18469,"motion":19754,"limit":2792,"breath":2,"power":64,"trace":[413,745,-201,-986,-168],"sub":[54,55,56,56,57,57,57,57,54,56,58,57,56,56,54,52],"band":[26,24,18,18,14,19,17,17,18,13,13,12,26,15,17,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":34,"t_ms":17500,"state":"MOVING","calm_pct":0,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":259,"var":19053,"motion":19808,"limit":2792,"breath":2,"power":74,"trace":[646,193,293,-19,-1049],"sub":[53,54,55,54,54,55,56,56,55,56,56,55,55,54,54,53],"band":[25,24,17,17,12,19,16,16,18,12,13,12,27,16,18,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":35,"t_ms":18000,"state":"MOVING","calm_pct":0,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":258,"var":19060,"motion":20077,"limit":2792,"breath":2,"power":85,"trace":[-46,752,554,-349,-667],"sub":[54,52,53,55,56,56,55,56,55,54,55,55,56,55,53,54],"band":[25,23,17,17,11,18,16,16,17,12,13,12,28,16,19,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":36,"t_ms":18500,"state":"MOVING","calm_pct":0,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":255,"var":13926,"motion":13399,"limit":2792,"breath":1,"power":97,"trace":[-654,-710,-565,-633,-402],"sub":[56,55,54,49,44,43,45,47,51,54,51,49,49,43,44,49],"band":[25,22,15,17,8,18,15,15,17,12,13,12,28,16,19,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":37,"t_ms":19000,"state":"MOVING","calm_pct":0,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":253,"var":10663,"motion":8789,"limit":2792,"breath":1,"power":111,"trace":[-369,-614,-434,-382,-455],"sub":[51,52,53,50,48,44,45,42,49,51,52,52,49,49,44,42],"band":[25,21,14,16,5,18,15,15,17,12,13,12,29,16,20,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":38,"t_ms":19500,"state":"MOVING","calm_pct":0,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":252,"var":6651,"motion":2347,"limit":2826,"breath":1,"power":125,"trace":[-321,-403,-420,-166,-424],"sub":[44,50,52,52,50,50,47,48,47,51,51,52,52,50,48,47],"band":[24,19,12,16,3,18,14,15,17,12,12,13,30,16,21,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":39,"t_ms":20000,"state":"MOVING","calm_pct":0,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":255,"var":5139,"motion":984,"limit":2846,"breath":1,"power":140,"trace":[-292,-159,-227,-213,-303],"sub":[43,47,50,50,49,48,50,48,44,48,50,49,50,50,49,47],"band":[24,17,10,16,1,17,14,14,17,12,12,13,30,16,21,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":40,"t_ms":20500,"state":"MOVING","calm_pct":0,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":253,"var":4276,"motion":858,"limit":2853,"breath":1,"power":156,"trace":[-168,-134,-117,-72,-217],"sub":[43,44,47,49,47,47,48,45,44,47,47,48,48,45,47,44],"band":[23,16,8,16,0,17,13,14,17,11,12,14,31,16,22,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":41,"t_ms":21000,"state":"QUIET","calm_pct":0,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":251,"var":2827,"motion":797,"limit":2857,"breath":1,"power":172,"trace":[-355,-98,-308,0,-12],"sub":[42,45,46,46,42,39,44,42,40,42,41,43,44,43,40,41],"band":[23,15,10,16,1,17,13,14,17,11,12,14,31,16,22,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":42,"t_ms":21500,"state":"QUIET","calm_pct":2,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":251,"var":2086,"motion":745,"limit":2859,"breath":1,"power":190,"trace":[-728,-736,-797,-1114,-1479],"sub":[46,41,45,45,45,48,43,49,48,42,45,42,46,48,44,46],"band":[25,17,13,16,1,18,13,15,17,11,12,15,32,16,23,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":43,"t_ms":22000,"state":"QUIET","calm_pct":3,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":250,"var":2434,"motion":796,"limit":2861,"breath":1,"power":209,"trace":[-1367,-1634,-1612,-1649,-1525],"sub":[46,42,47,48,50,51,49,50,47,47,47,46,49,49,50,49],"band":[29,20,16,16,2,18,14,15,17,12,12,15,32,16,23,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":44,"t_ms":22500,"state":"QUIET","calm_pct":4,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":249,"var":2825,"motion":921,"limit":2866,"breath":1,"power":228,"trace":[-1593,-1312,-1016,-840,-561],"sub":[46,43,44,46,48,47,46,49,46,44,43,44,46,47,46,47],"band":[31,22,18,15,4,19,15,15,17,12,12,16,32,16,23,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":45,"t_ms":23000,"state":"QUIET","calm_pct":6,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":247,"var":2587,"motion":1033,"limit":2877,"breath":2,"power":241,"trace":[-127,-11,257,431,837],"sub":[41,40,41,40,43,45,45,44,44,42,42,46,43,45,42,42],"band":[30,23,18,15,7,19,17,15,17,13,12,16,33,16,24,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":46,"t_ms":23500,"state":"QUIET","calm_pct":7,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":247,"var":2068,"motion":975,"limit":2888,"breath":2,"power":251,"trace":[764,1036,1087,1149,1258],"sub":[45,41,43,47,47,48,49,46,44,43,45,46,45,46,46,47],"band":[27,23,19,15,8,20,19,15,17,14,13,17,33,16,24,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":47,"t_ms":24000,"state":"QUIET","calm_pct":8,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":255,"var":2045,"motion":857,"limit":2895,"breath":3,"power":262,"trace":[1268,1358,1312,1233,1317],"sub":[45,45,44,45,49,45,50,50,45,43,42,46,45,48,47,48],"band":[24,24,21,14,11,21,21,16,17,15,13,17,33,16,24,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":48,"t_ms":24500,"state":"QUIET","calm_pct":9,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":220,"var":2548,"motion":888,"limit":2901,"breath":5,"power":274,"trace":[1134,1133,984,1057,954],"sub":[46,41,45,48,46,45,49,50,45,43,43,45,48,47,48,48],"band":[26,24,22,11,13,22,23,16,17,16,14,17,33,16,24,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":49,"t_ms":25000,"state":"QUIET","calm_pct":11,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":5,"impacts":0,"level_x10":206,"var":2398,"motion":1019,"limit":2910,"breath":7,"power":285,"trace":[645,767,469,419,183],"sub":[44,44,45,44,44,45,46,46,42,43,43,43,45,44,45,44],"band":[28,26,24,9,16,24,25,17,17,17,14,18,33,16,24,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":50,"t_ms":25500,"state":"QUIET","calm_pct":12,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":19,"impacts":0,"level_x10":200,"var":2147,"motion":1189,"limit":2926,"breath":10,"power":295,"trace":[173,-561,-854,-869,-1103],"sub":[44,41,45,46,43,45,46,47,44,44,43,47,46,45,48,42],"band":[27,28,25,12,19,25,26,18,18,18,14,18,33,16,24,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":51,"t_ms":26000,"state":"QUIET","calm_pct":13,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":31,"impacts":0,"level_x10":197,"var":2689,"motion":1255,"limit":2946,"breath":15,"power":303,"trace":[-1257,-1378,-1901,-1807,-1760],"sub":[47,46,48,50,51,51,49,49,48,46,47,49,48,48,49,51],"band":[25,29,27,16,22,27,28,19,18,19,15,18,33,16,24,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":52,"t_ms":26500,"state":"QUIET","calm_pct":15,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":37,"impacts":0,"level_x10":198,"var":3376,"motion":1346,"limit":2968,"breath":22,"power":311,"trace":[-1690,-1684,-1370,-1688,-1119],"sub":[48,45,45,49,50,51,51,50,44,46,47,46,47,47,49,50],"band":[24,30,28,21,24,29,29,20,19,20,15,19,33,16,24,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":53,"t_ms":27000,"state":"QUIET","calm_pct":16,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":40,"impacts":0,"level_x10":199,"var":3332,"motion":1411,"limit":2994,"breath":32,"power":321,"trace":[-585,-500,-157,57,118],"sub":[42,42,44,45,44,47,45,45,44,40,45,43,47,44,45,44],"band":[24,31,30,24,27,30,30,21,20,21,16,19,33,16,24,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":54,"t_ms":27500,"state":"QUIET","calm_pct":17,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":37,"impacts":0,"level_x10":199,"var":2718,"motion":1406,"limit":3019,"breath":45,"power":336,"trace":[672,753,716,1134,921],"sub":[46,42,42,47,48,46,44,47,46,41,44,47,46,44,46,46],"band":[27,32,31,27,29,32,32,22,21,22,16,19,33,16,24,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":55,"t_ms":28000,"state":"QUIET","calm_pct":19,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":33,"impacts":0,"level_x10":201,"var":2199,"motion":1335,"limit":3043,"breath":62,"power":354,"trace":[1162,1269,1293,967,1197],"sub":[45,44,44,48,48,49,48,48,46,43,46,45,47,47,48,47],"band":[31,33,32,29,31,33,32,22,23,22,16,19,33,16,24,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":56,"t_ms":28500,"state":"QUIET","calm_pct":20,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":30,"impacts":0,"level_x10":200,"var":2500,"motion":1162,"limit":3060,"breath":83,"power":379,"trace":[1153,1231,1122,1004,1237],"sub":[44,44,45,47,48,47,50,44,46,46,45,46,47,47,47,48],"band":[34,34,33,31,32,35,33,23,24,23,16,19,33,16,24,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":57,"t_ms":29000,"state":"QUIET","calm_pct":21,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":31,"impacts":0,"level_x10":203,"var":2526,"motion":1222,"limit":3077,"breath":109,"power":406,"trace":[879,937,803,749,207],"sub":[43,42,44,44,47,44,46,47,46,46,45,48,45,44,46,47],"band":[35,35,34,32,34,36,34,24,25,24,17,19,33,16,24,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":58,"t_ms":29500,"state":"QUIET","calm_pct":23,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":38,"impacts":0,"level_x10":202,"var":2263,"motion":1233,"limit":3095,"breath":141,"power":428,"trace":[130,36,-440,-742,-1279],"sub":[43,43,46,43,46,46,49,46,44,45,45,43,42,42,47,45],"band":[35,35,35,33,35,37,35,25,26,24,17,19,32,16,23,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":59,"t_ms":30000,"state":"QUIET","calm_pct":24,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":47,"impacts":0,"level_x10":203,"var":2873,"motion":1303,"limit":3115,"breath":178,"power":449,"trace":[-1137,-1783,-1929,-1767,-1768],"sub":[47,39,45,47,51,49,50,50,49,45,49,47,49,49,52,50],"band":[33,35,35,35,36,39,35,26,27,24,17,19,32,16,23,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":60,"t_ms":30500,"state":"QUIET","calm_pct":25,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":54,"impacts":0,"level_x10":203,"var":3231,"motion":1357,"limit":3137,"breath":220,"power":476,"trace":[-1694,-1793,-1434,-1279,-863],"sub":[47,44,44,47,50,51,49,48,48,45,48,47,48,48,48,47],"band":[32,35,36,36,38,40,36,26,28,25,17,19,32,16,23,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":61,"t_ms":31000,"state":"QUIET","calm_pct":27,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":58,"impacts":0,"level_x10":199,"var":3320,"motion":1385,"limit":3160,"breath":268,"power":514,"trace":[-901,-823,-195,-53,311],"sub":[44,45,44,45,47,46,44,44,44,43,47,45,44,43,42,45],"band":[32,36,36,36,39,41,36,27,29,25,17,19,31,16,22,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":62,"t_ms":31500,"state":"QUIET","calm_pct":28,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":60,"impacts":0,"level_x10":200,"var":2700,"motion":1398,"limit":3183,"breath":321,"power":560,"trace":[496,766,794,701,1232],"sub":[44,41,45,44,46,47,49,46,42,43,43,47,45,45,49,47],"band":[33,36,36,37,40,42,36,27,30,25,17,19,31,16,22,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":63,"t_ms":32000,"state":"QUIET","calm_pct":29,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":63,"impacts":0,"level_x10":201,"var":2417,"motion":1300,"limit":3204,"breath":379,"power":611,"trace":[1256,1397,1437,1449,1142],"sub":[48,43,44,47,48,50,50,48,45,43,46,45,48,48,50,49],"band":[35,37,36,38,40,42,36,28,31,25,17,19,30,16,22,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":64,"t_ms":32500,"state":"QUIET","calm_pct":30,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":66,"impacts":0,"level_x10":237,"var":2589,"motion":1096,"limit":3219,"breath":439,"power":663,"trace":[1358,1257,1177,1036,1215],"sub":[46,43,42,47,48,47,50,47,44,42,44,47,44,47,46,48],"band":[35,37,36,38,41,43,37,28,31,26,17,19,30,16,21,12]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":65,"t_ms":33000,"state":"QUIET","calm_pct":32,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":78,"impacts":0,"level_x10":246,"var":2436,"motion":923,"limit":3226,"breath":504,"power":717,"trace":[1023,741,693,591,255],"sub":[43,41,43,42,44,45,42,45,42,41,44,44,42,47,44,43],"band":[36,37,36,38,42,44,37,28,32,26,16,18,29,16,21,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":66,"t_ms":33500,"state":"QUIET","calm_pct":33,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":87,"impacts":0,"level_x10":247,"var":1780,"motion":813,"limit":3228,"breath":570,"power":768,"trace":[204,-261,-424,-854,-919],"sub":[41,43,40,44,44,43,45,45,43,42,44,42,44,41,44,42],"band":[35,36,37,38,42,45,37,28,33,26,16,18,28,16,20,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":67,"t_ms":34000,"state":"QUIET","calm_pct":34,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":97,"impacts":0,"level_x10":247,"var":2158,"motion":748,"limit":3205,"breath":638,"power":821,"trace":[-1090,-1556,-1778,-1723,-1794],"sub":[43,45,44,48,49,50,51,51,46,45,47,48,48,48,50,50],"band":[34,36,37,38,43,45,37,28,33,26,16,18,27,15,20,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":68,"t_ms":34500,"state":"QUIET","calm_pct":36,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":103,"impacts":0,"level_x10":249,"var":2732,"motion":838,"limit":3192,"breath":705,"power":879,"trace":[-1868,-1655,-1547,-1256,-1265],"sub":[47,43,47,48,49,50,49,48,47,43,45,46,48,48,50,49],"band":[34,36,37,38,43,46,36,28,33,26,16,17,27,15,19,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":69,"t_ms":35000,"state":"QUIET","calm_pct":37,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":111,"impacts":0,"level_x10":254,"var":2763,"motion":951,"limit":3198,"breath":773,"power":937,"trace":[-650,-456,-293,350,270],"sub":[44,42,43,43,42,43,44,44,42,43,42,43,41,43,43,42],"band":[34,36,36,38,44,46,36,28,34,25,15,17,26,15,19,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":70,"t_ms":35500,"state":"QUIET","calm_pct":38,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":121,"impacts":0,"level_x10":254,"var":2280,"motion":961,"limit":3204,"breath":838,"power":989,"trace":[560,856,645,960,1262],"sub":[44,41,46,45,45,47,46,44,43,40,46,45,43,45,44,45],"band":[33,35,36,38,44,47,36,27,34,25,15,16,25,14,18,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":71,"t_ms":36000,"state":"QUIET","calm_pct":40,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":132,"impacts":0,"level_x10":255,"var":1870,"motion":927,"limit":3209,"breath":901,"power":1040,"trace":[1303,1273,1194,1152,1261],"sub":[46,42,43,46,47,48,48,48,47,45,44,44,46,45,48,48],"band":[32,35,36,38,44,47,36,27,35,25,15,16,24,14,18,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":72,"t_ms":36500,"state":"QUIET","calm_pct":41,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":143,"impacts":0,"level_x10":252,"var":2151,"motion":806,"limit":3211,"breath":961,"power":1087,"trace":[1253,1215,1338,890,1174],"sub":[42,42,45,46,49,47,47,47,46,42,45,43,46,46,48,47],"band":[30,34,36,37,44,48,35,27,35,25,15,15,23,14,17,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":73,"t_ms":37000,"state":"QUIET","calm_pct":42,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":153,"impacts":0,"level_x10":253,"var":2186,"motion":823,"limit":3211,"breath":1018,"power":1134,"trace":[1038,876,533,664,318],"sub":[42,43,45,41,44,44,47,43,44,44,43,41,46,45,43,46],"band":[29,33,36,37,44,48,35,26,35,25,14,15,21,14,17,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":74,"t_ms":37500,"state":"QUIET","calm_pct":44,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":163,"impacts":0,"level_x10":251,"var":1808,"motion":838,"limit":3212,"breath":1070,"power":1179,"trace":[61,-339,-349,-787,-1022],"sub":[42,43,39,43,44,46,45,45,44,41,42,41,43,44,42,45],"band":[27,33,35,36,44,48,34,25,35,25,14,14,20,14,16,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":75,"t_ms":38000,"state":"QUIET","calm_pct":45,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":167,"impacts":0,"level_x10":251,"var":2263,"motion":828,"limit":3212,"breath":1117,"power":1224,"trace":[-1194,-1412,-1798,-1856,-1723],"sub":[46,41,44,46,49,50,52,50,48,44,48,48,47,50,49,49],"band":[30,32,34,36,44,49,34,24,36,24,14,14,19,13,16,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":76,"t_ms":38500,"state":"QUIET","calm_pct":46,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":170,"impacts":0,"level_x10":247,"var":2818,"motion":927,"limit":3214,"breath":1159,"power":1265,"trace":[-1898,-1507,-1559,-1461,-939],"sub":[46,44,46,48,49,50,49,49,48,45,47,46,48,48,49,49],"band":[32,31,34,35,44,49,33,23,36,24,14,13,18,13,16,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":77,"t_ms":39000,"state":"QUIET","calm_pct":48,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":178,"impacts":0,"level_x10":247,"var":2798,"motion":951,"limit":3221,"breath":1196,"power":1298,"trace":[-807,-771,-256,84,101],"sub":[41,40,41,43,43,45,44,42,43,42,43,41,43,41,43,43],"band":[32,30,33,35,44,49,33,22,36,24,14,13,17,13,16,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":78,"t_ms":39500,"state":"QUIET","calm_pct":49,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":194,"impacts":0,"level_x10":251,"var":2246,"motion":964,"limit":3227,"breath":1228,"power":1321,"trace":[579,646,888,1071,1120],"sub":[43,42,42,44,46,46,45,46,43,43,43,45,44,45,45,46],"band":[30,29,32,34,44,49,32,21,36,24,14,12,17,13,15,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":79,"t_ms":40000,"state":"QUIET","calm_pct":50,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":208,"impacts":0,"level_x10":250,"var":1812,"motion":918,"limit":3231,"breath":1256,"power":1342,"trace":[1101,1088,1436,1393,1096],"sub":[45,44,44,46,48,47,49,48,46,43,43,44,46,46,48,49],"band":[27,29,31,33,43,50,32,20,36,23,14,12,16,13,15,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":80,"t_ms":40500,"state":"QUIET","calm_pct":51,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":212,"impacts":0,"level_x10":212,"var":2221,"motion":896,"limit":3234,"breath":1278,"power":1361,"trace":[1316,956,1104,1210,1197],"sub":[47,44,45,45,48,47,47,49,46,44,44,45,46,47,49,49],"band":[26,28,30,33,43,50,32,19,36,23,14,12,16,13,15,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":81,"t_ms":41000,"state":"QUIET","calm_pct":53,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":216,"impacts":0,"level_x10":203,"var":2410,"motion":1016,"limit":3240,"breath":1293,"power":1373,"trace":[1079,876,567,673,350],"sub":[45,43,41,45,46,47,46,48,43,42,43,46,44,46,45,45],"band":[26,27,28,32,42,50,31,17,36,23,13,12,15,13,15,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":82,"t_ms":41500,"state":"QUIET","calm_pct":54,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":219,"impacts":0,"level_x10":203,"var":2115,"motion":1136,"limit":3250,"breath":1310,"power":1389,"trace":[18,-195,-544,-335,-1144],"sub":[45,43,43,40,46,44,44,43,45,43,46,42,46,45,42,41],"band":[27,25,27,31,42,50,31,16,36,23,14,12,15,13,15,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":83,"t_ms":42000,"state":"QUIET","calm_pct":55,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":221,"impacts":0,"level_x10":197,"var":2523,"motion":1155,"limit":3263,"breath":1318,"power":1395,"trace":[-1070,-1484,-2045,-1686,-1375],"sub":[46,41,47,48,49,51,50,51,47,46,46,48,48,48,51,50],"band":[28,21,26,30,41,50,31,14,36,23,14,12,15,13,15,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":84,"t_ms":42500,"state":"QUIET","calm_pct":57,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":223,"impacts":0,"level_x10":200,"var":3046,"motion":1335,"limit":3280,"breath":1330,"power":1407,"trace":[-1627,-1658,-1627,-1028,-1100],"sub":[45,43,43,49,48,51,50,50,48,47,44,47,50,46,49,50],"band":[29,16,25,29,41,50,31,12,36,23,14,12,15,14,15,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":85,"t_ms":43000,"state":"QUIET","calm_pct":58,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":225,"impacts":0,"level_x10":200,"var":3095,"motion":1402,"limit":3301,"breath":1336,"power":1413,"trace":[-936,-380,-93,-44,408],"sub":[45,40,43,44,43,44,46,41,45,44,43,42,44,44,44,44],"band":[30,12,23,28,40,50,31,13,36,23,14,12,15,14,15,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":86,"t_ms":43500,"state":"QUIET","calm_pct":59,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":227,"impacts":0,"level_x10":203,"var":2632,"motion":1409,"limit":3323,"breath":1339,"power":1412,"trace":[518,911,1012,1071,1085],"sub":[42,45,46,44,48,46,49,47,43,45,48,45,48,46,45,45],"band":[29,8,22,27,40,50,32,13,36,23,14,12,14,14,15,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":87,"t_ms":44000,"state":"QUIET","calm_pct":61,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":228,"impacts":0,"level_x10":202,"var":2268,"motion":1287,"limit":3343,"breath":1340,"power":1412,"trace":[1297,1149,1095,1036,1235],"sub":[45,43,43,45,49,46,50,48,46,46,45,47,48,47,47,45],"band":[27,1,20,26,39,50,32,14,36,23,13,12,14,14,15,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":88,"t_ms":44500,"state":"QUIET","calm_pct":62,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":229,"impacts":0,"level_x10":201,"var":2603,"motion":1258,"limit":3360,"breath":1342,"power":1414,"trace":[1286,1298,967,779,1272],"sub":[46,46,43,48,47,48,50,48,45,44,47,45,46,42,49,48],"band":[28,5,18,25,39,50,32,15,36,22,14,12,14,13,15,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":89,"t_ms":45000,"state":"QUIET","calm_pct":63,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":229,"impacts":0,"level_x10":200,"var":2605,"motion":1295,"limit":3377,"breath":1343,"power":1414,"trace":[1134,872,927,511,88],"sub":[44,45,43,47,46,47,46,45,46,44,46,47,45,48,44,44],"band":[28,12,16,24,39,50,32,15,36,22,13,12,14,13,15,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":90,"t_ms":45500,"state":"QUIET","calm_pct":65,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":229,"impacts":0,"level_x10":199,"var":2262,"motion":1252,"limit":3394,"breath":1344,"power":1413,"trace":[227,-186,-355,-929,-785],"sub":[42,45,44,45,44,45,47,46,45,44,44,44,42,48,40,44],"band":[27,15,12,23,39,50,32,14,36,22,13,12,14,13,15,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":91,"t_ms":46000,"state":"QUIET","calm_pct":66,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":228,"impacts":0,"level_x10":201,"var":2769,"motion":1298,"limit":3411,"breath":1342,"power":1409,"trace":[-1273,-1584,-1614,-1742,-1835],"sub":[46,45,48,49,50,50,49,51,48,46,46,47,48,49,50,50],"band":[23,16,9,23,39,50,31,12,36,22,13,12,13,13,16,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":92,"t_ms":46500,"state":"QUIET","calm_pct":67,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":227,"impacts":0,"level_x10":201,"var":3205,"motion":1329,"limit":3428,"breath":1343,"power":1411,"trace":[-1969,-1615,-1607,-1159,-1172],"sub":[45,44,45,46,50,50,49,51,48,44,46,47,48,50,50,48],"band":[24,16,6,22,39,50,31,10,36,22,13,12,13,13,16,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":93,"t_ms":47000,"state":"QUIET","calm_pct":69,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":227,"impacts":0,"level_x10":200,"var":3226,"motion":1364,"limit":3448,"breath":1341,"power":1409,"trace":[-689,-834,-385,81,318],"sub":[42,42,43,47,45,44,43,44,44,43,47,45,43,46,44,47],"band":[24,15,0,22,39,50,31,8,36,22,12,12,13,13,16,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":94,"t_ms":47500,"state":"QUIET","calm_pct":70,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":228,"impacts":0,"level_x10":202,"var":2733,"motion":1347,"limit":3467,"breath":1339,"power":1406,"trace":[738,668,873,1095,956],"sub":[45,39,47,45,47,48,47,47,44,44,45,46,46,45,46,46],"band":[22,11,7,21,39,50,31,7,36,22,12,12,14,13,16,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":95,"t_ms":48000,"state":"QUIET","calm_pct":71,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":229,"impacts":0,"level_x10":203,"var":2232,"motion":1283,"limit":3485,"breath":1333,"power":1400,"trace":[882,1256,1065,1328,1265],"sub":[45,42,45,47,48,49,48,47,45,45,44,47,46,49,45,45],"band":[23,9,13,19,39,50,31,8,36,22,12,12,13,13,16,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":96,"t_ms":48500,"state":"QUIET","calm_pct":72,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":229,"impacts":0,"level_x10":235,"var":2404,"motion":1088,"limit":3497,"breath":1331,"power":1398,"trace":[1173,1121,1222,1024,1352],"sub":[45,45,41,45,47,47,47,49,47,42,43,41,46,47,47,49],"band":[23,12,15,18,39,50,31,10,36,22,12,12,14,13,16,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":97,"t_ms":49000,"state":"QUIET","calm_pct":74,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":230,"impacts":0,"level_x10":248,"var":2172,"motion":952,"limit":3501,"breath":1325,"power":1392,"trace":[911,789,848,20,296],"sub":[42,41,40,43,45,45,44,45,44,42,44,45,41,44,42,45],"band":[21,14,16,17,39,50,31,9,36,22,11,12,14,14,16,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":98,"t_ms":49500,"state":"QUIET","calm_pct":75,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":230,"impacts":0,"level_x10":248,"var":1778,"motion":839,"limit":3494,"breath":1322,"power":1390,"trace":[287,-134,-497,-741,-1002],"sub":[43,44,41,44,44,44,43,45,44,42,39,42,43,44,45,44],"band":[21,13,18,15,39,50,30,9,36,22,11,12,14,14,16,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":99,"t_ms":50000,"state":"QUIET","calm_pct":76,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":229,"impacts":0,"level_x10":248,"var":2135,"motion":808,"limit":3457,"breath":1316,"power":1385,"trace":[-1270,-1445,-1661,-1640,-1747],"sub":[45,41,45,50,49,50,50,50,45,46,48,47,47,49,47,48],"band":[21,9,19,15,39,50,30,7,36,22,10,12,14,14,16,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":100,"t_ms":50500,"state":"QUIET","calm_pct":78,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":228,"impacts":0,"level_x10":248,"var":2581,"motion":850,"limit":3446,"breath":1315,"power":1387,"trace":[-1623,-1503,-1424,-1182,-1205],"sub":[45,42,45,47,49,49,50,49,46,45,47,45,47,47,49,46],"band":[25,4,20,17,39,50,30,9,36,22,10,13,15,14,16,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":101,"t_ms":51000,"state":"QUIET","calm_pct":79,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":228,"impacts":0,"level_x10":248,"var":2529,"motion":883,"limit":3446,"breath":1310,"power":1383,"trace":[-835,-452,-213,147,403],"sub":[38,42,41,43,42,41,43,43,44,40,39,42,42,45,43,41],"band":[25,7,20,18,39,50,30,11,36,22,10,13,15,15,17,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":102,"t_ms":51500,"state":"QUIET","calm_pct":80,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":228,"impacts":0,"level_x10":248,"var":2051,"motion":900,"limit":3447,"breath":1306,"power":1378,"trace":[397,711,750,1068,945],"sub":[42,42,42,44,42,47,46,46,45,43,42,46,41,44,46,46],"band":[19,11,20,19,39,50,30,13,36,23,10,13,15,15,17,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":103,"t_ms":52000,"state":"QUIET","calm_pct":82,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":229,"impacts":0,"level_x10":252,"var":1702,"motion":816,"limit":3440,"breath":1299,"power":1371,"trace":[1221,1029,1215,1082,1290],"sub":[45,43,42,48,48,49,47,47,45,42,44,43,45,48,47,45],"band":[20,14,18,21,39,50,30,15,36,23,9,13,15,15,17,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":104,"t_ms":52500,"state":"QUIET","calm_pct":83,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":229,"impacts":0,"level_x10":253,"var":1999,"motion":742,"limit":3389,"breath":1296,"power":1370,"trace":[1186,1275,1059,1249,962],"sub":[43,42,41,45,47,49,47,49,44,44,45,47,44,44,48,47],"band":[22,14,18,22,39,50,30,16,36,23,10,13,16,15,17,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":105,"t_ms":53000,"state":"QUIET","calm_pct":84,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":228,"impacts":0,"level_x10":248,"var":2028,"motion":783,"limit":3342,"breath":1292,"power":1367,"trace":[1142,804,661,508,232],"sub":[44,40,43,44,45,44,44,46,44,43,42,43,43,46,42,46],"band":[22,12,17,23,38,50,30,16,36,23,9,13,16,15,17,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":106,"t_ms":53500,"state":"QUIET","calm_pct":86,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":228,"impacts":0,"level_x10":248,"var":1727,"motion":776,"limit":3312,"breath":1289,"power":1364,"trace":[31,-255,-447,-849,-1093],"sub":[44,41,42,44,44,45,45,45,42,42,44,41,43,46,42,42],"band":[19,12,16,23,38,50,30,16,36,23,9,14,16,16,17,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":107,"t_ms":54000,"state":"QUIET","calm_pct":87,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":225,"impacts":0,"level_x10":249,"var":2203,"motion":824,"limit":3297,"breath":1288,"power":1364,"trace":[-1231,-1541,-1722,-1742,-1772],"sub":[47,41,46,47,50,50,49,50,47,46,47,46,48,49,49,48],"band":[19,15,14,24,38,50,30,15,36,23,10,14,16,16,17,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":108,"t_ms":54500,"state":"QUIET","calm_pct":88,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":225,"impacts":0,"level_x10":252,"var":2756,"motion":845,"limit":3295,"breath":1285,"power":1364,"trace":[-1776,-1805,-1525,-1214,-1231],"sub":[46,41,46,46,49,50,49,48,47,45,45,47,48,49,49,49],"band":[26,17,13,24,38,50,30,14,36,23,10,14,16,16,17,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":109,"t_ms":55000,"state":"QUIET","calm_pct":90,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":224,"impacts":0,"level_x10":249,"var":2700,"motion":848,"limit":3297,"breath":1281,"power":1361,"trace":[-890,-317,-242,213,353],"sub":[42,40,39,39,42,44,42,43,42,42,42,41,42,41,42,40],"band":[26,16,14,24,38,50,30,14,36,24,10,14,16,16,17,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":110,"t_ms":55500,"state":"QUIET","calm_pct":91,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":224,"impacts":0,"level_x10":247,"var":2180,"motion":860,"limit":3298,"breath":1279,"power":1357,"trace":[440,836,1012,940,1052],"sub":[44,41,38,44,47,47,46,44,46,45,45,45,42,44,46,45],"band":[19,15,16,23,38,50,30,14,36,24,10,14,16,16,17,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":111,"t_ms":56000,"state":"QUIET","calm_pct":92,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":225,"impacts":0,"level_x10":253,"var":1791,"motion":836,"limit":3299,"breath":1275,"power":1353,"trace":[1334,1326,1169,1044,1312],"sub":[45,41,42,46,48,48,47,49,46,42,45,45,45,48,47,48],"band":[19,13,18,22,38,50,30,15,36,24,10,15,16,16,16,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":112,"t_ms":56500,"state":"QUIET","calm_pct":93,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":226,"impacts":0,"level_x10":214,"var":2302,"motion":949,"limit":3302,"breath":1271,"power":1350,"trace":[1007,1245,1263,926,1065],"sub":[46,43,46,47,48,46,50,50,46,45,45,42,46,48,47,49],"band":[22,10,19,20,38,50,30,16,36,24,10,15,16,16,16,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":113,"t_ms":57000,"state":"QUIET","calm_pct":95,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":227,"impacts":0,"level_x10":205,"var":2401,"motion":1151,"limit":3311,"breath":1269,"power":1347,"trace":[982,729,658,433,69],"sub":[43,46,43,45,44,46,46,42,44,45,44,47,44,41,46,45],"band":[23,13,20,19,38,50,30,16,36,24,11,15,16,16,16,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":114,"t_ms":57500,"state":"QUIET","calm_pct":96,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":226,"impacts":0,"level_x10":202,"var":2117,"motion":1210,"limit":3325,"breath":1268,"power":1346,"trace":[215,-506,-322,-716,-783],"sub":[45,44,44,45,44,45,46,45,43,43,44,43,44,43,43,44],"band":[21,14,20,16,38,50,30,17,36,24,10,15,16,16,16,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":115,"t_ms":58000,"state":"QUIET","calm_pct":97,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":226,"impacts":0,"level_x10":197,"var":2811,"motion":1277,"limit":3343,"breath":1267,"power":1344,"trace":[-1142,-1706,-1987,-2062,-1870],"sub":[48,42,47,49,51,49,50,51,49,46,49,50,49,49,51,51],"band":[19,12,20,13,38,50,30,17,36,24,10,15,16,16,16,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":116,"t_ms":58500,"state":"PRESENT_STILL","calm_pct":99,"breath_valid":1,"breath_bpm_x10":150,"snr_db_x10":226,"impacts":0,"level_x10":201,"var":3459,"motion":1313,"limit":3361,"breath":1267,"power":1346,"trace":[-1937,-1640,-1586,-1329,-1340],"sub":[45,44,45,49,48,51,52,50,46,43,49,49,48,49,49,51],"band":[25,10,20,13,38,50,30,17,36,24,10,15,16,15,16,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":117,"t_ms":59000,"state":"PRESENT_STILL","calm_pct":100,"breath_valid":1,"breath_bpm_x10":150,"snr_db_x10":226,"impacts":0,"level_x10":202,"var":3516,"motion":1447,"limit":3383,"breath":1266,"power":1343,"trace":[-822,-585,-60,96,134],"sub":[44,41,43,44,42,45,44,44,45,44,44,46,44,46,43,44],"band":[25,9,20,14,38,50,30,17,36,24,10,15,16,15,16,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":118,"t_ms":59500,"state":"PRESENT_STILL","calm_pct":100,"breath_valid":1,"breath_bpm_x10":150,"snr_db_x10":227,"impacts":0,"level_x10":199,"var":2885,"motion":1400,"limit":3405,"breath":1262,"power":1336,"trace":[660,821,770,1285,1327],"sub":[45,42,44,47,46,47,47,48,46,42,45,47,46,44,47,46],"band":[17,10,19,16,38,50,30,17,36,24,10,15,15,15,16,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":119,"t_ms":60000,"state":"PRESENT_STILL","calm_pct":100,"breath_valid":1,"breath_bpm_x10":150,"snr_db_x10":229,"impacts":0,"level_x10":197,"var":2357,"motion":1317,"limit":3424,"breath":1263,"power":1335,"trace":[1101,1438,958,1449,1163],"sub":[46,43,46,43,48,50,49,48,46,45,48,45,48,47,49,48],"band":[20,12,17,18,38,50,30,17,36,23,10,15,15,14,16,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":120,"t_ms":60500,"state":"PRESENT_STILL","calm_pct":100,"breath_valid":1,"breath_bpm_x10":150,"snr_db_x10":229,"impacts":0,"level_x10":200,"var":2678,"motion":1200,"limit":3439,"breath":1261,"power":1334,"trace":[1395,1064,1098,1312,1068],"sub":[46,42,40,46,48,50,49,49,46,44,44,45,47,49,47,48],"band":[23,13,15,20,38,50,30,17,36,23,10,15,15,14,16,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":121,"t_ms":61000,"state":"PRESENT_STILL","calm_pct":100,"breath_valid":1,"breath_bpm_x10":150,"snr_db_x10":230,"impacts":0,"level_x10":204,"var":2646,"motion":1272,"limit":3454,"breath":1261,"power":1332,"trace":[966,687,467,677,54],"sub":[44,43,43,47,47,45,45,46,44,45,45,45,46,45,42,45],"band":[24,12,13,21,38,50,30,16,36,23,10,15,15,14,15,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":122,"t_ms":61500,"state":"PRESENT_STILL","calm_pct":100,"breath_valid":1,"breath_bpm_x10":150,"snr_db_x10":229,"impacts":0,"level_x10":200,"var":2252,"motion":1259,"limit":3470,"breath":1263,"power":1332,"trace":[-147,-147,-297,-893,-1125],"sub":[44,43,48,44,45,45,45,45,47,42,43,41,45,47,46,44],"band":[21,7,11,22,38,50,30,16,36,22,10,15,14,14,15,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":123,"t_ms":62000,"state":"PRESENT_STILL","calm_pct":100,"breath_valid":1,"breath_bpm_x10":150,"snr_db_x10":227,"impacts":0,"level_x10":202,"var":2725,"motion":1257,"limit":3486,"breath":1263,"power":1331,"trace":[-1220,-1271,-1683,-1732,-2130],"sub":[45,43,45,51,50,49,51,49,48,45,49,48,48,49,50,49],"band":[18,9,5,23,38,50,30,14,36,22,9,15,14,13,15,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":124,"t_ms":62500,"state":"PRESENT_STILL","calm_pct":100,"breath_valid":1,"breath_bpm_x10":150,"snr_db_x10":226,"impacts":0,"level_x10":201,"var":3191,"motion":1290,"limit":3501,"breath":1265,"power":1333,"trace":[-1827,-1452,-1504,-1243,-1111],"sub":[46,43,47,48,50,50,49,46,47,43,48,47,49,48,50,49],"band":[24,11,5,24,38,50,30,14,36,22,9,15,14,13,15,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":125,"t_ms":63000,"state":"PRESENT_STILL","calm_pct":100,"breath_valid":1,"breath_bpm_x10":150,"snr_db_x10":225,"impacts":0,"level_x10":202,"var":3174,"motion":1312,"limit":3518,"breath":1269,"power":1338,"trace":[-947,-361,-91,0,184],"sub":[45,42,42,43,44,45,47,45,44,44,44,40,44,43,47,46],"band":[24,11,8,24,38,50,30,14,36,22,9,15,14,13,15,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":126,"t_ms":63500,"state":"PRESENT_STILL","calm_pct":100,"breath_valid":1,"breath_bpm_x10":150,"snr_db_x10":225,"impacts":0,"level_x10":201,"var":2680,"motion":1284,"limit":3534,"breath":1272,"power":1338,"trace":[625,751,636,1106,1179],"sub":[44,42,43,44,48,45,47,47,44,41,46,45,45,45,44,46],"band":[16,9,11,24,38,50,30,15,36,21,9,14,13,12,15,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":127,"t_ms":64000,"state":"PRESENT_STILL","calm_pct":100,"breath_valid":1,"breath_bpm_x10":150,"snr_db_x10":225,"impacts":0,"level_x10":201,"var":2170,"motion":1238,"limit":3550,"breath":1275,"power":1342,"trace":[917,1278,1247,1133,1342],"sub":[46,44,46,48,47,47,47,49,47,45,47,45,47,43,49,49],"band":[21,7,13,23,38,50,30,17,36,21,9,14,13,12,15,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":128,"t_ms":64500,"state":"PRESENT_STILL","calm_pct":100,"breath_valid":1,"breath_bpm_x10":150,"snr_db_x10":224,"impacts":0,"level_x10":238,"var":2348,"motion":1070,"limit":3560,"breath":1279,"power":1347,"trace":[1061,1398,1188,1015,996],"sub":[45,41,43,47,48,48,48,47,45,43,45,44,47,45,46,47],"band":[24,2,15,23,38,50,30,18,36,21,10,14,13,12,15,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":129,"t_ms":65000,"state":"PRESENT_STILL","calm_pct":100,"breath_valid":1,"breath_bpm_x10":150,"snr_db_x10":223,"impacts":0,"level_x10":247,"var":2191,"motion":977,"limit":3564,"breath":1283,"power":1350,"trace":[711,790,631,491,79],"sub":[43,43,45,44,42,44,42,43,41,42,43,45,43,42,45,43],"band":[24,5,15,23,38,50,30,18,36,21,10,14,13,12,15,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":130,"t_ms":65500,"state":"PRESENT_STILL","calm_pct":100,"breath_valid":1,"breath_bpm_x10":150,"snr_db_x10":221,"impacts":0,"level_x10":247,"var":1762,"motion":869,"limit":3562,"breath":1289,"power":1357,"trace":[189,-384,-562,-640,-1235],"sub":[43,42,40,45,45,41,46,44,43,45,44,43,45,43,43,44],"band":[21,10,14,22,38,50,30,19,36,21,10,14,13,12,15,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":131,"t_ms":66000,"state":"PRESENT_STILL","calm_pct":100,"breath_valid":1,"breath_bpm_x10":150,"snr_db_x10":219,"impacts":0,"level_x10":247,"var":2145,"motion":799,"limit":3520,"breath":1294,"power":1362,"trace":[-1202,-1374,-1741,-1771,-1832],"sub":[48,44,43,49,50,49,50,50,47,46,46,47,48,49,48,49],"band":[16,10,13,22,38,50,30,19,36,21,10,14,13,12,15,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":132,"t_ms":66500,"state":"PRESENT_STILL","calm_pct":100,"breath_valid":1,"breath_bpm_x10":150,"snr_db_x10":218,"impacts":0,"level_x10":249,"var":2840,"motion":909,"limit":3498,"breath":1301,"power":1370,"trace":[-1917,-1746,-1515,-1382,-1226],"sub":[47,42,45,48,49,50,49,51,46,44,47,47,47,48,49,50],"band":[24,8,12,22,38,50,31,19,36,22,10,14,13,12,15,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":133,"t_ms":67000,"state":"PRESENT_STILL","calm_pct":100,"breath_valid":1,"breath_bpm_x10":150,"snr_db_x10":217,"impacts":0,"level_x10":250,"var":2819,"motion":919,"limit":3499,"breath":1310,"power":1381,"trace":[-667,-552,-252,83,305],"sub":[43,41,43,42,43,46,44,40,43,41,43,43,42,43,41,41],"band":[24,10,11,22,38,50,31,19,36,22,11,15,13,12,15,15]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":134,"t_ms":67500,"state":"PRESENT_STILL","calm_pct":100,"breath_valid":1,"breath_bpm_x10":150,"snr_db_x10":217,"impacts":0,"level_x10":254,"var":2291,"motion":932,"limit":3501,"breath":1313,"power":1383,"trace":[598,714,960,921,1077],"sub":[43,43,43,43,46,45,46,45,44,41,43,43,44,44,45,47],"band":[17,9,7,21,38,50,31,19,36,22,11,14,13,13,15,15]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":135,"t_ms":68000,"state":"PRESENT_STILL","calm_pct":100,"breath_valid":1,"breath_bpm_x10":150,"snr_db_x10":217,"impacts":0,"level_x10":250,"var":1823,"motion":868,"limit":3501,"breath":1320,"power":1391,"trace":[1224,1023,1386,1349,1264],"sub":[43,45,44,46,47,49,46,48,47,43,47,47,47,48,46,48],"band":[21,11,0,20,39,50,31,20,36,22,11,14,13,13,15,15]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":136,"t_ms":68500,"state":"PRESENT_STILL","calm_pct":100,"breath_valid":1,"breath_bpm_x10":150,"snr_db_x10":218,"impacts":0,"level_x10":249,"var":2236,"motion":788,"limit":3472,"breath":1325,"power":1398,"trace":[1355,1295,1206,1255,1297],"sub":[46,38,43,46,48,49,47,49,47,42,44,45,45,48,47,48],"band":[25,13,2,19,39,50,31,20,36,22,11,14,14,13,15,15]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":137,"t_ms":69000,"state":"PRESENT_STILL","calm_pct":100,"breath_valid":1,"breath_bpm_x10":150,"snr_db_x10":218,"impacts":0,"level_x10":248,"var":2210,"motion":786,"limit":3417,"breath":1329,"power":1403,"trace":[1040,924,636,374,92],"sub":[43,43,40,43,46,46,45,44,43,42,41,45,43,42,44,42],"band":[25,13,7,18,39,50,31,20,36,22,12,15,14,13,15,15]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":138,"t_ms":69500,"state":"PRESENT_STILL","calm_pct":100,"breath_valid":1,"breath_bpm_x10":150,"snr_db_x10":218,"impacts":0,"level_x10":249,"var":1886,"motion":806,"limit":3390,"breath":1333,"power":1408,"trace":[24,-432,-389,-1039,-1120],"sub":[44,45,42,43,46,46,45,44,42,39,43,43,44,46,41,46],"band":[22,10,10,16,39,50,31,20,36,23,12,15,14,14,15,15]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":139,"t_ms":70000,"state":"PRESENT_STILL","calm_pct":100,"breath_valid":1,"breath_bpm_x10":150,"snr_db_x10":218,"impacts":0,"level_x10":250,"var":2261,"motion":788,"limit":3355,"breath":1335,"power":1410,"trace":[-1375,-1358,-1460,-2104,-1803],"sub":[47,43,44,49,50,50,51,49,44,45,46,46,48,49,49,50],"band":[16,7,13,14,39,50,31,19,36,23,12,15,14,14,15,15]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":140,"t_ms":70500,"state":"PRESENT_STILL","calm_pct":100,"breath_valid":1,"breath_bpm_x10":150,"snr_db_x10":220,"impacts":0,"level_x10":254,"var":2759,"motion":855,"limit":3345,"breath":1339,"power":1415,"trace":[-1778,-1650,-1566,-1431,-979],"sub":[45,40,45,48,49,50,48,50,45,42,46,48,48,48,48,48],"band":[23,5,15,13,39,50,31,19,36,23,13,14,14,14,15,16]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":141,"t_ms":71000,"state":"PRESENT_STILL","calm_pct":100,"breath_valid":1,"breath_bpm_x10":150,"snr_db_x10":221,"impacts":0,"level_x10":250,"var":2706,"motion":877,"limit":3346,"breath":1340,"power":1416,"trace":[-765,-409,-205,79,250],"sub":[44,43,42,43,43,43,41,45,41,43,41,43,42,41,42,42],"band":[23,5,17,13,39,50,31,18,36,23,13,14,14,14,15,16]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":142,"t_ms":71500,"state":"PRESENT_STILL","calm_pct":100,"breath_valid":1,"breath_bpm_x10":150,"snr_db_x10":222,"impacts":0,"level_x10":250,"var":2177,"motion":884,"limit":3348,"breath":1341,"power":1416,"trace":[586,675,1116,996,984],"sub":[45,44,41,42,44,48,46,47,43,40,41,44,43,45,46,47],"band":[15,6,17,13,39,50,31,19,36,23,13,14,15,15,15,16]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":143,"t_ms":72000,"state":"PRESENT_STILL","calm_pct":100,"breath_valid":1,"breath_bpm_x10":150,"snr_db_x10":225,"impacts":0,"level_x10":253,"var":1766,"motion":883,"limit":3349,"breath":1342,"power":1417,"trace":[1525,1348,960,1173,1184],"sub":[45,39,43,47,48,48,49,45,46,44,45,44,46,48,48,47],"band":[21,6,17,15,39,50,31,19,36,23,13,14,15,15,15,16]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":144,"t_ms":72500,"state":"PRESENT_STILL","calm_pct":100,"breath_valid":1,"breath_bpm_x10":150,"snr_db_x10":227,"impacts":0,"level_x10":214,"var":2213,"motion":870,"limit":3350,"breath":1340,"power":1416,"trace":[1213,1248,1255,1022,920],"sub":[45,43,46,46,45,49,49,46,47,46,45,46,47,47,44,47],"band":[25,4,17,18,39,50,31,19,36,23,13,14,15,15,16,16]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":145,"t_ms":73000,"state":"PRESENT_STILL","calm_pct":100,"breath_valid":1,"breath_bpm_x10":150,"snr_db_x10":229,"impacts":0,"level_x10":207,"var":2317,"motion":990,"limit":3355,"breath":1341,"power":1416,"trace":[1020,824,630,475,312],"sub":[41,41,45,48,45,45,47,43,44,43,44,46,45,47,44,45],"band":[25,0,17,20,39,50,31,18,36,23,13,14,15,15,16,16]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":146,"t_ms":73500,"state":"PRESENT_STILL","calm_pct":100,"breath_valid":1,"breath_bpm_x10":150,"snr_db_x10":230,"impacts":0,"level_x10":204,"var":2114,"motion":1094,"limit":3364,"breath":1339,"power":1411,"trace":[-75,46,-631,-812,-1280],"sub":[44,46,46,45,44,43,45,47,45,41,45,45,45,44,43,46],"band":[21,0,16,21,39,50,30,17,36,23,14,13,14,15,16,16]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":147,"t_ms":74000,"state":"PRESENT_STILL","calm_pct":100,"breath_valid":1,"breath_bpm_x10":150,"snr_db_x10":232,"impacts":0,"level_x10":205,"var":2843,"motion":1213,"limit":3377,"breath":1340,"power":1411,"trace":[-1452,-1524,-1804,-2022,-1905],"sub":[46,44,46,49,51,52,52,51,46,46,51,50,49,50,50,48],"band":[14,6,15,22,39,50,30,15,36,23,14,13,15,15,16,16]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":148,"t_ms":74500,"state":"MOVING","calm_pct":0,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":233,"impacts":0,"level_x10":216,"var":10647,"motion":4836,"limit":3408,"breath":1337,"power":1407,"trace":[-762,-1850,-3619,3115,2003],"sub":[60,60,59,55,52,55,55,56,57,52,56,57,56,55,54,54],"band":[21,11,12,23,39,50,30,14,36,23,14,13,14,15,16,16]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":149,"t_ms":75000,"state":"MOVING","calm_pct":0,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":234,"impacts":0,"level_x10":209,"var":13521,"motion":5675,"limit":3408,"breath":1336,"power":1405,"trace":[1256,657,248,-410,-477],"sub":[57,57,54,48,44,49,48,51,57,53,50,50,48,45,48,52],"band":[20,13,9,24,39,50,30,10,35,23,14,13,14,15,16,16]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":150,"t_ms":75500,"state":"MOVING","calm_pct":0,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":237,"impacts":0,"level_x10":204,"var":13742,"motion":5734,"limit":3408,"breath":1338,"power":1405,"trace":[-373,-402,-224,-781,-599],"sub":[52,53,52,49,43,45,44,45,53,53,50,48,48,44,43,45],"band":[15,5,9,24,39,50,30,6,35,23,14,12,14,15,16,15]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":151,"t_ms":76000,"state":"QUIET","calm_pct":0,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":239,"impacts":0,"level_x10":204,"var":7165,"motion":2550,"limit":3421,"breath":1338,"power":1406,"trace":[-637,-537,-271,0,-53],"sub":[49,48,49,47,47,44,42,42,48,49,45,45,46,43,41,43],"band":[25,3,7,24,39,50,30,2,35,23,14,12,14,15,16,15]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":152,"t_ms":76500,"state":"IMPACT_SPIKE","calm_pct":2,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":242,"impacts":1,"level_x10":207,"var":3407,"motion":1395,"limit":3457,"breath":1336,"power":1407,"trace":[-524,-515,-445,-597,-406],"sub":[42,44,41,47,45,45,45,45,46,43,43,40,44,45,43,46],"band":[28,12,10,24,39,50,30,10,35,23,14,12,14,15,16,15]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":153,"t_ms":77000,"state":"IMPACT_SPIKE","calm_pct":3,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":243,"impacts":1,"level_x10":206,"var":2050,"motion":1142,"limit":3470,"breath":1337,"power":1409,"trace":[-541,-542,-693,-372,-466],"sub":[45,44,45,44,44,43,47,45,45,44,41,43,45,43,43,44],"band":[28,15,12,25,39,50,30,14,35,23,15,13,14,15,16,15]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":154,"t_ms":77500,"state":"IMPACT_SPIKE","calm_pct":4,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":244,"impacts":1,"level_x10":207,"var":1522,"motion":1073,"limit":3478,"breath":1337,"power":1412,"trace":[-579,-365,-204,-236,-500],"sub":[41,45,43,45,44,40,45,43,43,42,44,45,43,44,40,43],"band":[27,16,14,25,39,50,31,17,35,24,16,14,14,16,16,16]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":155,"t_ms":78000,"state":"IMPACT_SPIKE","calm_pct":6,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":243,"impacts":1,"level_x10":205,"var":1460,"motion":1138,"limit":3487,"breath":1336,"power":1416,"trace":[-187,-372,-363,-358,-424],"sub":[41,44,44,45,43,44,46,40,45,45,45,43,42,42,44,44],"band":[27,17,15,26,39,50,32,19,35,25,17,15,15,17,17,16]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":156,"t_ms":78500,"state":"IMPACT_SPIKE","calm_pct":7,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":242,"impacts":1,"level_x10":205,"var":1344,"motion":1162,"limit":3498,"breath":1334,"power":1424,"trace":[24,-348,-321,7,13],"sub":[43,40,43,41,45,41,43,43,44,43,44,43,43,45,46,42],"band":[28,19,17,26,40,50,33,21,35,26,19,17,16,18,18,17]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":157,"t_ms":79000,"state":"QUIET","calm_pct":8,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":238,"impacts":1,"level_x10":206,"var":1338,"motion":1180,"limit":3510,"breath":1328,"power":1432,"trace":[-118,-283,-202,42,-259],"sub":[45,43,44,44,43,43,42,45,43,44,45,43,43,41,41,42],"band":[29,21,19,27,40,50,34,22,35,27,20,18,17,19,19,17]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":158,"t_ms":79500,"state":"QUIET","calm_pct":9,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":234,"impacts":1,"level_x10":210,"var":1319,"motion":1178,"limit":3522,"breath":1320,"power":1440,"trace":[35,-327,-183,106,-274],"sub":[42,41,44,41,42,43,43,45,44,44,44,43,43,45,40,43],"band":[28,24,21,28,41,50,35,23,35,28,22,20,18,20,20,18]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":159,"t_ms":80000,"state":"QUIET","calm_pct":11,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":229,"impacts":1,"level_x10":207,"var":1311,"motion":1176,"limit":3533,"breath":1307,"power":1449,"trace":[-346,-25,-150,43,-29],"sub":[45,41,41,46,43,42,42,44,45,45,43,43,44,42,43,44],"band":[29,27,23,28,41,50,36,24,35,29,23,21,19,21,20,19]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":160,"t_ms":80500,"state":"QUIET","calm_pct":12,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":222,"impacts":1,"level_x10":246,"var":1125,"motion":1043,"limit":3542,"breath":1291,"power":1456,"trace":[-75,-97,-1,-296,-110],"sub":[40,38,42,42,42,39,43,42,39,41,39,42,39,37,41,41],"band":[29,28,24,29,41,50,36,25,35,30,24,22,21,22,21,19]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":161,"t_ms":81000,"state":"QUIET","calm_pct":13,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":213,"impacts":1,"level_x10":255,"var":975,"motion":899,"limit":3544,"breath":1271,"power":1464,"trace":[51,-169,171,-84,-12],"sub":[37,38,43,43,39,41,41,39,41,38,42,42,41,40,43,40],"band":[28,29,26,30,42,50,37,26,35,31,25,23,22,23,22,20]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":162,"t_ms":81500,"state":"QUIET","calm_pct":15,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":204,"impacts":1,"level_x10":257,"var":793,"motion":736,"limit":3495,"breath":1243,"power":1468,"trace":[-176,17,13,-120,-242],"sub":[43,41,42,40,44,41,42,40,40,40,43,40,40,42,40,42],"band":[28,29,27,30,42,49,38,27,35,32,26,24,23,24,23,21]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":163,"t_ms":82000,"state":"QUIET","calm_pct":16,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":194,"impacts":1,"level_x10":261,"var":765,"motion":668,"limit":3374,"breath":1211,"power":1474,"trace":[-104,-190,-232,-143,-209],"sub":[42,42,42,41,42,40,43,39,41,42,41,40,38,41,41,41],"band":[31,30,29,31,42,49,39,28,35,32,27,25,23,25,24,21]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":164,"t_ms":82500,"state":"QUIET","calm_pct":17,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":179,"impacts":1,"level_x10":259,"var":1105,"motion":757,"limit":3300,"breath":1172,"power":1474,"trace":[-233,-171,-5,-225,-358],"sub":[45,43,44,42,46,48,45,47,44,45,39,40,43,45,44,47],"band":[32,31,30,31,42,49,39,28,35,33,28,25,24,25,24,22]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":165,"t_ms":83000,"state":"QUIET","calm_pct":19,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":153,"impacts":1,"level_x10":255,"var":1688,"motion":759,"limit":3259,"breath":1129,"power":1468,"trace":[-249,-354,-546,-632,-819],"sub":[47,45,43,44,47,47,48,49,49,42,40,45,46,47,48,47],"band":[32,31,31,32,42,49,39,29,36,33,29,26,25,26,25,22]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":166,"t_ms":83500,"state":"QUIET","calm_pct":20,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":148,"impacts":1,"level_x10":254,"var":2235,"motion":782,"limit":3235,"breath":1080,"power":1451,"trace":[-849,-1075,-1102,-1149,-1016],"sub":[47,42,40,44,47,47,48,47,49,45,44,43,43,48,47,48],"band":[29,32,32,33,42,48,40,30,36,34,29,26,25,26,25,23]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":167,"t_ms":84000,"state":"QUIET","calm_pct":21,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":143,"impacts":1,"level_x10":254,"var":2523,"motion":720,"limit":3198,"breath":1023,"power":1424,"trace":[-1252,-1154,-901,-1192,-1009],"sub":[46,40,40,44,48,47,48,48,47,43,43,45,44,45,46,48],"band":[26,32,32,34,42,48,40,30,36,34,30,27,26,27,26,23]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":168,"t_ms":84500,"state":"QUIET","calm_pct":23,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":138,"impacts":1,"level_x10":250,"var":2428,"motion":687,"limit":3132,"breath":962,"power":1395,"trace":[-1134,-1014,-1066,-1177,-1254],"sub":[47,44,39,42,46,49,48,48,48,44,43,44,46,39,46,46],"band":[26,31,33,34,42,48,40,31,36,35,30,27,26,27,26,24]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":169,"t_ms":85000,"state":"QUIET","calm_pct":24,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":133,"impacts":1,"level_x10":255,"var":2295,"motion":714,"limit":3083,"breath":897,"power":1357,"trace":[-1018,-1350,-1072,-984,-744],"sub":[45,42,41,43,47,45,48,49,46,42,46,45,44,44,47,47],"band":[27,31,34,35,42,47,40,31,36,35,31,28,27,28,26,24]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":170,"t_ms":85500,"state":"QUIET","calm_pct":25,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":128,"impacts":1,"level_x10":257,"var":2123,"motion":723,"limit":3060,"breath":829,"power":1314,"trace":[-938,-859,-944,-938,-944],"sub":[43,44,42,44,46,46,46,47,45,45,39,44,46,46,45,45],"band":[28,31,34,35,42,47,40,32,36,35,31,28,27,28,26,24]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":171,"t_ms":86000,"state":"QUIET","calm_pct":27,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":123,"impacts":1,"level_x10":255,"var":1990,"motion":799,"limit":3057,"breath":759,"power":1264,"trace":[-963,-832,-712,-596,-1066],"sub":[44,42,43,44,45,46,47,45,45,44,44,43,44,45,44,48],"band":[30,31,35,36,41,46,40,32,36,35,31,28,27,28,27,24]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":172,"t_ms":86500,"state":"QUIET","calm_pct":28,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":117,"impacts":1,"level_x10":252,"var":1789,"motion":791,"limit":3058,"breath":688,"power":1205,"trace":[-1056,-784,-1042,-910,-719],"sub":[44,45,38,45,47,47,46,45,47,42,44,43,44,43,46,44],"band":[31,31,36,36,41,46,40,32,35,35,31,28,27,28,27,24]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":173,"t_ms":87000,"state":"QUIET","calm_pct":29,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":111,"impacts":1,"level_x10":250,"var":1781,"motion":789,"limit":3059,"breath":617,"power":1138,"trace":[-951,-781,-854,-775,-932],"sub":[46,43,40,39,45,43,48,46,47,40,43,41,43,45,45,45],"band":[30,31,36,36,40,45,40,32,35,35,31,28,27,28,27,24]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":174,"t_ms":87500,"state":"QUIET","calm_pct":30,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":105,"impacts":1,"level_x10":251,"var":1780,"motion":774,"limit":3059,"breath":547,"power":1065,"trace":[-705,-1030,-803,-1007,-880],"sub":[44,44,39,43,45,48,47,47,44,43,44,44,43,44,45,45],"band":[28,30,36,36,40,44,40,32,35,35,31,28,27,28,27,24]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":175,"t_ms":88000,"state":"QUIET","calm_pct":32,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":96,"impacts":1,"level_x10":253,"var":1617,"motion":742,"limit":3052,"breath":479,"power":988,"trace":[-749,-830,-976,-755,-662],"sub":[44,43,40,42,43,45,45,47,45,41,39,43,42,44,45,46],"band":[28,30,37,36,39,43,40,32,35,35,31,28,27,28,27,24]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":176,"t_ms":88500,"state":"QUIET","calm_pct":33,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":85,"impacts":1,"level_x10":217,"var":1728,"motion":839,"limit":3050,"breath":415,"power":911,"trace":[-722,-882,-805,-700,-674],"sub":[46,44,44,44,46,45,46,48,44,44,43,44,46,47,45,44],"band":[29,31,37,36,39,43,39,32,35,35,31,28,27,28,27,24]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":177,"t_ms":89000,"state":"QUIET","calm_pct":34,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":76,"impacts":1,"level_x10":207,"var":1816,"motion":986,"limit":3057,"breath":355,"power":832,"trace":[-939,-863,-586,-821,-691],"sub":[45,45,42,42,45,48,45,46,46,42,45,44,43,47,47,47],"band":[29,32,38,35,38,42,39,32,34,34,31,28,27,28,26,24]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":178,"t_ms":89500,"state":"QUIET","calm_pct":36,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":66,"impacts":1,"level_x10":205,"var":1908,"motion":1172,"limit":3069,"breath":299,"power":752,"trace":[-354,-569,-558,-752,-522],"sub":[44,46,44,43,44,47,44,45,43,44,46,44,45,47,45,48],"band":[29,33,38,35,37,41,39,32,34,34,31,27,27,27,26,24]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":179,"t_ms":90000,"state":"QUIET","calm_pct":37,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":55,"impacts":1,"level_x10":205,"var":1886,"motion":1239,"limit":3088,"breath":249,"power":677,"trace":[-529,-603,-562,-665,-822],"sub":[46,46,41,44,46,43,46,46,46,44,41,42,46,42,46,43],"band":[30,33,38,34,37,40,38,32,33,34,31,27,26,27,26,23]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":180,"t_ms":90500,"state":"QUIET","calm_pct":38,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":42,"impacts":1,"level_x10":205,"var":1770,"motion":1220,"limit":3106,"breath":204,"power":605,"trace":[-832,-840,-460,-481,-433],"sub":[43,44,42,46,43,41,48,47,45,43,44,45,44,43,44,43],"band":[31,33,39,33,36,38,37,32,33,33,30,27,26,27,25,23]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":181,"t_ms":91000,"state":"QUIET","calm_pct":40,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":25,"impacts":1,"level_x10":204,"var":1723,"motion":1217,"limit":3123,"breath":166,"power":534,"trace":[-655,-497,-408,-636,-786],"sub":[43,42,44,45,45,47,47,45,44,42,45,42,44,46,46,45],"band":[31,34,39,32,35,37,37,31,32,33,30,26,25,26,25,22]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":182,"t_ms":91500,"state":"QUIET","calm_pct":41,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":17,"impacts":1,"level_x10":204,"var":1672,"motion":1137,"limit":3137,"breath":133,"power":465,"trace":[-613,-619,-632,-382,-633],"sub":[45,44,41,43,43,44,47,46,45,41,44,45,44,42,45,45],"band":[29,35,39,31,34,36,36,31,32,32,29,25,25,26,24,22]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":183,"t_ms":92000,"state":"QUIET","calm_pct":42,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":7,"impacts":1,"level_x10":202,"var":1740,"motion":1198,"limit":3152,"breath":106,"power":403,"trace":[-686,-719,-820,-570,-537],"sub":[43,46,44,43,47,39,45,47,47,44,45,43,45,41,47,44],"band":[23,36,39,30,34,35,35,31,31,31,29,25,24,25,24,21]}
+</script>
+<script type="text/plain" id="recording-noise">
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":0,"t_ms":500,"state":"QUIET","calm_pct":1,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":262,"var":255,"motion":190,"limit":762,"breath":0,"power":0,"trace":[0,0,162,517,486],"sub":[36,43,43,40,42,43,39,42,42,39,40,41,44,35,43,40],"band":[5,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":1,"t_ms":1000,"state":"QUIET","calm_pct":2,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":257,"var":529,"motion":399,"limit":1598,"breath":0,"power":0,"trace":[347,357,366,371,314],"sub":[44,42,41,40,41,41,40,43,39,40,39,43,42,41,42,43],"band":[13,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":2,"t_ms":1500,"state":"QUIET","calm_pct":3,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":255,"var":754,"motion":582,"limit":2328,"breath":0,"power":0,"trace":[452,337,192,181,226],"sub":[42,41,39,37,41,39,39,42,40,39,42,43,43,41,38,41],"band":[17,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":3,"t_ms":2000,"state":"QUIET","calm_pct":5,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":254,"var":873,"motion":668,"limit":2675,"breath":0,"power":0,"trace":[234,167,313,470,337],"sub":[43,42,39,43,42,42,40,43,43,41,41,40,43,42,42,43],"band":[19,6,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":4,"t_ms":2500,"state":"QUIET","calm_pct":6,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":255,"var":836,"motion":687,"limit":2750,"breath":0,"power":0,"trace":[209,102,317,133,299],"sub":[42,40,42,40,43,42,36,41,43,43,40,42,40,41,41,41],"band":[21,8,2,0,0,0,0,0,0,0,0,0,0,0,0,0]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":5,"t_ms":3000,"state":"QUIET","calm_pct":7,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":258,"var":826,"motion":694,"limit":2778,"breath":0,"power":1,"trace":[164,84,225,40,140],"sub":[40,41,43,41,42,40,40,38,43,40,39,42,40,42,39,37],"band":[21,10,5,3,2,0,0,0,0,0,0,0,0,0,0,0]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":6,"t_ms":3500,"state":"QUIET","calm_pct":9,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":257,"var":775,"motion":690,"limit":2778,"breath":0,"power":1,"trace":[7,-38,111,188,169],"sub":[41,42,40,43,40,40,41,41,41,40,42,42,42,39,41,43],"band":[22,12,8,6,5,3,1,0,0,0,0,0,0,0,0,0]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":7,"t_ms":4000,"state":"QUIET","calm_pct":10,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":256,"var":743,"motion":677,"limit":2768,"breath":0,"power":1,"trace":[130,173,-1,10,91],"sub":[41,39,41,43,42,40,41,42,42,40,42,41,41,39,40,39],"band":[22,14,10,9,7,6,4,2,1,0,0,0,0,0,0,0]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":8,"t_ms":4500,"state":"QUIET","calm_pct":11,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":256,"var":787,"motion":710,"limit":2765,"breath":0,"power":1,"trace":[366,280,-145,-165,75],"sub":[43,42,39,42,42,41,38,40,44,43,42,42,42,40,39,40],"band":[22,16,12,11,10,8,6,4,3,3,0,0,0,0,0,0]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":9,"t_ms":5000,"state":"QUIET","calm_pct":13,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":251,"var":806,"motion":723,"limit":2766,"breath":0,"power":2,"trace":[336,49,193,68,0],"sub":[42,43,40,41,42,41,40,43,42,43,41,42,41,41,41,40],"band":[22,18,14,13,12,10,7,5,4,5,1,0,0,0,0,0]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":10,"t_ms":5500,"state":"QUIET","calm_pct":14,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":252,"var":908,"motion":808,"limit":2769,"breath":0,"power":2,"trace":[194,61,90,73,135],"sub":[42,43,38,42,42,40,40,44,42,44,44,40,42,44,42,43],"band":[23,19,16,14,13,12,9,7,6,6,3,0,0,0,0,0]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":11,"t_ms":6000,"state":"QUIET","calm_pct":15,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":256,"var":853,"motion":758,"limit":2772,"breath":0,"power":3,"trace":[-9,82,-158,117,-19],"sub":[41,42,39,39,41,38,39,41,42,43,42,42,38,39,43,43],"band":[22,20,17,16,15,13,10,8,7,8,4,1,1,0,0,0]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":12,"t_ms":6500,"state":"QUIET","calm_pct":17,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":254,"var":886,"motion":767,"limit":2775,"breath":1,"power":4,"trace":[153,187,61,11,-16],"sub":[42,41,40,41,42,42,41,40,43,44,41,43,41,44,41,41],"band":[22,21,18,17,16,14,12,9,8,9,5,2,2,0,0,0]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":13,"t_ms":7000,"state":"QUIET","calm_pct":18,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":250,"var":786,"motion":703,"limit":2777,"breath":1,"power":5,"trace":[107,-191,68,-26,-4],"sub":[41,38,41,39,43,42,44,39,41,40,40,41,41,39,39,37],"band":[22,22,20,19,17,15,13,10,9,10,7,3,4,1,0,0]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":14,"t_ms":7500,"state":"QUIET","calm_pct":19,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":258,"var":847,"motion":747,"limit":2777,"breath":1,"power":6,"trace":[169,54,-41,28,115],"sub":[40,44,41,43,41,43,41,46,41,39,43,44,39,40,44,41],"band":[22,23,21,20,18,16,14,11,10,11,8,5,5,3,0,0]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":15,"t_ms":8000,"state":"QUIET","calm_pct":20,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":254,"var":859,"motion":761,"limit":2779,"breath":2,"power":7,"trace":[-110,123,308,3,-70],"sub":[41,42,41,42,41,42,43,40,41,44,42,42,42,38,41,43],"band":[22,24,22,21,19,17,14,11,11,12,8,6,6,4,0,0]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":16,"t_ms":8500,"state":"QUIET","calm_pct":22,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":216,"var":1026,"motion":876,"limit":2784,"breath":2,"power":9,"trace":[-8,185,254,-224,-2],"sub":[42,45,43,42,44,44,46,42,42,41,43,41,44,44,43,43],"band":[23,24,23,21,20,18,15,12,12,13,9,6,7,5,0,0]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":17,"t_ms":9000,"state":"QUIET","calm_pct":23,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":210,"var":1121,"motion":1000,"limit":2796,"breath":3,"power":10,"trace":[173,-3,35,49,99],"sub":[42,42,43,43,43,43,45,44,43,44,44,42,42,39,43,44],"band":[23,25,23,22,21,19,16,12,12,14,10,7,8,6,0,1]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":18,"t_ms":9500,"state":"QUIET","calm_pct":24,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":204,"var":1244,"motion":1077,"limit":2809,"breath":3,"power":12,"trace":[25,113,15,66,108],"sub":[41,46,43,45,43,42,44,44,44,42,43,42,42,45,42,44],"band":[23,25,24,23,21,20,16,13,13,14,11,8,9,7,0,2]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":19,"t_ms":10000,"state":"QUIET","calm_pct":26,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":205,"var":1246,"motion":1115,"limit":2824,"breath":4,"power":14,"trace":[134,-58,-416,-119,150],"sub":[43,44,44,40,42,45,44,42,43,42,38,45,42,44,44,43],"band":[24,26,25,23,22,20,17,13,13,15,11,9,10,7,2,3]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":20,"t_ms":10500,"state":"QUIET","calm_pct":27,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":202,"var":1286,"motion":1135,"limit":2840,"breath":4,"power":15,"trace":[-230,530,189,129,-47],"sub":[44,47,42,41,43,46,45,41,43,40,40,44,46,44,42,43],"band":[24,27,25,24,22,21,17,13,13,15,12,9,11,8,3,4]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":21,"t_ms":11000,"state":"QUIET","calm_pct":28,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":201,"var":1347,"motion":1246,"limit":2859,"breath":4,"power":17,"trace":[-22,-77,32,46,234],"sub":[45,44,46,45,44,46,41,42,42,44,44,40,42,46,39,45],"band":[25,27,26,24,22,21,17,14,14,16,12,10,12,9,4,5]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":22,"t_ms":11500,"state":"QUIET","calm_pct":30,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":202,"var":1304,"motion":1189,"limit":2879,"breath":5,"power":19,"trace":[68,79,328,108,40],"sub":[46,40,43,41,44,41,42,43,41,43,43,42,42,43,41,43],"band":[25,27,26,24,23,21,18,14,14,16,13,10,12,9,4,6]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":23,"t_ms":12000,"state":"QUIET","calm_pct":31,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":202,"var":1306,"motion":1221,"limit":2899,"breath":5,"power":21,"trace":[357,95,-36,96,-65],"sub":[42,44,45,42,45,46,43,42,43,46,43,41,44,44,43,43],"band":[25,28,26,24,23,21,18,14,14,16,13,11,13,10,5,6]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":24,"t_ms":12500,"state":"QUIET","calm_pct":32,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":204,"var":1279,"motion":1156,"limit":2917,"breath":5,"power":22,"trace":[-139,24,-14,135,49],"sub":[42,43,45,42,45,43,45,44,44,40,45,42,43,45,44,42],"band":[26,28,27,24,23,22,18,14,14,16,13,11,13,11,6,7]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":25,"t_ms":13000,"state":"QUIET","calm_pct":34,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":205,"var":1327,"motion":1205,"limit":2935,"breath":5,"power":24,"trace":[138,-2,210,299,-43],"sub":[44,45,44,42,43,44,45,45,40,43,42,42,42,42,44,42],"band":[26,28,27,24,23,22,18,14,14,16,14,11,14,11,7,8]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":26,"t_ms":13500,"state":"QUIET","calm_pct":35,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":206,"var":1278,"motion":1147,"limit":2953,"breath":5,"power":25,"trace":[-2,-222,242,14,-47],"sub":[43,40,45,43,45,46,40,43,45,44,40,40,42,40,41,44],"band":[26,28,27,24,23,22,18,14,14,16,14,12,14,12,8,8]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":27,"t_ms":14000,"state":"QUIET","calm_pct":36,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":206,"var":1295,"motion":1151,"limit":2969,"breath":5,"power":26,"trace":[112,57,129,173,-130],"sub":[44,42,43,45,43,43,45,45,42,44,42,41,45,43,39,45],"band":[26,28,27,24,23,22,18,14,14,16,14,12,14,12,8,9]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":28,"t_ms":14500,"state":"QUIET","calm_pct":38,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":202,"var":1256,"motion":1115,"limit":2984,"breath":5,"power":26,"trace":[118,175,-77,360,155],"sub":[43,41,43,43,42,46,43,42,41,45,41,43,43,44,42,41],"band":[26,28,27,24,23,22,18,14,14,16,14,12,15,12,9,9]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":29,"t_ms":15000,"state":"QUIET","calm_pct":39,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":203,"var":1201,"motion":1044,"limit":2996,"breath":5,"power":27,"trace":[35,175,287,-100,92],"sub":[43,42,41,43,44,41,44,41,44,42,44,42,43,42,43,44],"band":[26,28,26,24,23,22,18,13,13,16,14,12,15,13,10,10]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":30,"t_ms":15500,"state":"QUIET","calm_pct":40,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":207,"var":1231,"motion":1078,"limit":3008,"breath":5,"power":27,"trace":[18,39,63,89,124],"sub":[44,42,40,44,45,45,43,42,44,43,41,41,45,46,42,42],"band":[26,28,26,24,23,21,17,13,13,16,15,13,15,13,11,10]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":31,"t_ms":16000,"state":"QUIET","calm_pct":41,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":202,"var":1213,"motion":1071,"limit":3021,"breath":4,"power":27,"trace":[321,-43,74,99,229],"sub":[41,41,46,42,41,44,43,43,41,44,44,45,42,41,44,41],"band":[26,28,26,23,22,21,17,13,13,16,15,13,15,13,11,11]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":32,"t_ms":16500,"state":"QUIET","calm_pct":43,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":238,"var":1123,"motion":1009,"limit":3033,"breath":4,"power":27,"trace":[-43,224,108,237,115],"sub":[41,39,37,43,41,42,42,44,40,41,44,43,42,42,41,42],"band":[26,28,26,23,22,21,17,12,12,15,15,13,15,13,12,11]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":33,"t_ms":17000,"state":"QUIET","calm_pct":44,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":248,"var":961,"motion":861,"limit":3039,"breath":3,"power":27,"trace":[17,196,64,38,-58],"sub":[40,41,41,44,39,43,42,41,42,42,41,41,38,40,39,35],"band":[26,28,25,22,21,20,17,12,12,15,15,13,16,14,12,11]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":34,"t_ms":17500,"state":"QUIET","calm_pct":45,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":252,"var":824,"motion":735,"limit":3035,"breath":3,"power":26,"trace":[-49,38,51,-98,23],"sub":[40,39,41,41,42,39,41,38,42,41,43,42,42,42,40,38],"band":[25,27,25,22,21,20,17,12,11,15,15,14,16,14,13,12]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":35,"t_ms":18000,"state":"QUIET","calm_pct":47,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":256,"var":739,"motion":660,"limit":2993,"breath":3,"power":26,"trace":[65,-7,51,-115,51],"sub":[40,38,42,40,38,41,42,43,38,43,43,41,39,42,43,39],"band":[25,27,24,21,20,19,16,11,11,14,16,14,16,14,13,12]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":36,"t_ms":18500,"state":"QUIET","calm_pct":48,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":254,"var":757,"motion":681,"limit":2946,"breath":2,"power":25,"trace":[3,48,207,30,-24],"sub":[42,42,40,40,41,40,41,44,39,40,42,40,41,42,44,40],"band":[24,26,24,20,20,19,16,11,10,14,16,14,16,14,14,12]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":37,"t_ms":19000,"state":"QUIET","calm_pct":49,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":256,"var":771,"motion":682,"limit":2913,"breath":2,"power":25,"trace":[51,20,-61,-59,50],"sub":[41,39,41,40,42,43,37,43,39,41,41,39,42,42,40,42],"band":[23,25,23,19,19,18,16,11,9,13,16,14,16,14,14,12]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":38,"t_ms":19500,"state":"QUIET","calm_pct":51,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":249,"var":822,"motion":722,"limit":2900,"breath":2,"power":24,"trace":[34,131,-142,63,147],"sub":[43,42,43,41,42,41,41,41,44,43,41,45,41,44,36,39],"band":[22,25,22,18,18,17,15,11,9,13,16,14,15,14,15,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":39,"t_ms":20000,"state":"QUIET","calm_pct":52,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":252,"var":814,"motion":734,"limit":2900,"breath":1,"power":24,"trace":[-32,51,26,47,81],"sub":[41,41,42,38,41,39,41,39,40,40,43,41,40,42,41,42],"band":[21,24,21,18,17,17,15,10,8,12,16,15,15,14,15,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":40,"t_ms":20500,"state":"QUIET","calm_pct":53,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":255,"var":820,"motion":732,"limit":2898,"breath":1,"power":23,"trace":[-48,71,106,148,-115],"sub":[41,43,40,40,40,41,41,42,44,40,41,37,42,40,38,43],"band":[19,24,19,16,16,16,15,10,7,12,17,15,15,14,15,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":41,"t_ms":21000,"state":"QUIET","calm_pct":55,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":254,"var":745,"motion":678,"limit":2888,"breath":1,"power":23,"trace":[20,107,-89,137,67],"sub":[40,40,41,41,41,41,40,41,39,41,41,42,41,39,41,41],"band":[18,23,18,15,15,15,15,10,7,12,17,15,15,14,15,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":42,"t_ms":21500,"state":"QUIET","calm_pct":56,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":252,"var":787,"motion":713,"limit":2867,"breath":1,"power":23,"trace":[-52,-70,-18,-13,-199],"sub":[43,44,39,37,41,43,42,42,42,43,40,38,43,42,43,41],"band":[15,22,16,14,14,14,14,10,6,12,17,15,15,14,16,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":43,"t_ms":22000,"state":"QUIET","calm_pct":57,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":254,"var":785,"motion":707,"limit":2866,"breath":1,"power":23,"trace":[-340,76,26,-137,-103],"sub":[42,43,45,39,41,36,43,42,40,41,41,43,39,41,40,39],"band":[13,22,14,13,13,14,14,10,6,12,17,15,15,14,16,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":44,"t_ms":22500,"state":"QUIET","calm_pct":59,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":255,"var":797,"motion":706,"limit":2860,"breath":0,"power":22,"trace":[126,-146,-81,-86,-145],"sub":[40,38,41,37,40,42,41,40,38,41,41,43,40,42,42,42],"band":[13,22,11,12,12,14,14,11,6,12,17,15,14,14,16,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":45,"t_ms":23000,"state":"QUIET","calm_pct":60,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":256,"var":793,"motion":699,"limit":2859,"breath":0,"power":22,"trace":[-54,163,-68,42,-22],"sub":[42,41,41,42,40,41,40,42,40,39,40,43,42,44,40,43],"band":[16,21,9,11,11,14,14,11,6,12,17,15,14,14,16,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":46,"t_ms":23500,"state":"QUIET","calm_pct":61,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":257,"var":768,"motion":688,"limit":2842,"breath":0,"power":22,"trace":[-28,86,-39,-235,-2],"sub":[40,41,42,41,39,40,43,41,42,39,42,45,42,38,43,40],"band":[18,21,6,10,11,14,14,11,6,13,17,15,14,14,16,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":47,"t_ms":24000,"state":"QUIET","calm_pct":62,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":255,"var":834,"motion":750,"limit":2843,"breath":0,"power":22,"trace":[-79,60,80,-166,59],"sub":[42,39,42,42,41,41,41,43,42,43,40,44,41,43,39,44],"band":[19,21,5,9,11,14,13,11,6,13,17,15,14,14,16,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":48,"t_ms":24500,"state":"QUIET","calm_pct":64,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":214,"var":1014,"motion":865,"limit":2846,"breath":0,"power":22,"trace":[68,92,-15,-142,-125],"sub":[44,45,43,44,43,44,43,42,46,44,42,44,43,46,40,44],"band":[20,21,6,8,11,14,13,11,7,13,17,15,13,14,16,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":49,"t_ms":25000,"state":"QUIET","calm_pct":65,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":206,"var":1072,"motion":931,"limit":2854,"breath":0,"power":21,"trace":[84,230,-178,247,11],"sub":[40,39,42,42,40,42,42,42,44,42,43,42,41,41,44,44],"band":[20,21,7,8,12,14,12,12,8,13,17,15,13,14,16,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":50,"t_ms":25500,"state":"QUIET","calm_pct":66,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":203,"var":1137,"motion":981,"limit":2864,"breath":0,"power":21,"trace":[50,38,-64,-155,-128],"sub":[41,41,42,40,43,42,43,45,44,42,41,44,44,43,43,43],"band":[21,21,8,8,13,15,12,12,8,13,16,15,12,13,16,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":51,"t_ms":26000,"state":"QUIET","calm_pct":68,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":205,"var":1170,"motion":1074,"limit":2877,"breath":0,"power":20,"trace":[63,194,-111,-17,175],"sub":[45,43,44,45,45,44,42,43,44,44,42,41,45,43,45,45],"band":[20,21,9,7,13,15,11,12,9,14,16,15,12,13,16,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":52,"t_ms":26500,"state":"QUIET","calm_pct":69,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":202,"var":1218,"motion":1064,"limit":2889,"breath":0,"power":19,"trace":[-1,289,224,6,266],"sub":[40,41,43,44,43,44,45,40,43,42,43,44,41,44,42,40],"band":[17,20,10,6,14,15,11,12,10,14,16,14,12,13,16,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":53,"t_ms":27000,"state":"QUIET","calm_pct":70,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":206,"var":1240,"motion":1101,"limit":2904,"breath":0,"power":18,"trace":[-211,-33,111,-97,162],"sub":[41,45,40,44,44,40,42,41,42,43,42,46,45,42,43,42],"band":[16,20,10,6,14,15,11,12,11,14,15,14,11,13,16,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":54,"t_ms":27500,"state":"QUIET","calm_pct":72,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":204,"var":1235,"motion":1101,"limit":2920,"breath":0,"power":18,"trace":[172,-269,-488,-49,33],"sub":[44,41,43,44,45,44,42,43,43,43,44,45,45,43,43,42],"band":[17,20,11,5,15,16,10,12,12,13,15,14,11,13,15,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":55,"t_ms":28000,"state":"QUIET","calm_pct":73,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":203,"var":1269,"motion":1129,"limit":2934,"breath":0,"power":17,"trace":[-14,-297,57,137,-85],"sub":[43,41,42,43,45,45,44,44,42,43,43,46,40,43,43,43],"band":[18,20,11,4,15,16,9,12,12,13,14,14,10,13,15,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":56,"t_ms":28500,"state":"QUIET","calm_pct":74,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":204,"var":1305,"motion":1165,"limit":2951,"breath":0,"power":17,"trace":[-257,71,-224,21,115],"sub":[43,45,44,42,43,42,44,41,46,44,41,41,43,43,42,40],"band":[18,20,11,4,16,16,9,12,13,13,14,13,10,13,15,12]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":57,"t_ms":29000,"state":"QUIET","calm_pct":76,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":203,"var":1267,"motion":1113,"limit":2966,"breath":0,"power":16,"trace":[-308,-100,35,-283,33],"sub":[41,44,44,43,42,44,41,42,44,44,43,44,43,43,44,46],"band":[18,20,12,4,16,16,9,11,13,13,13,13,9,13,15,12]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":58,"t_ms":29500,"state":"QUIET","calm_pct":77,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":205,"var":1247,"motion":1147,"limit":2982,"breath":0,"power":15,"trace":[175,48,-219,-101,-191],"sub":[43,42,44,42,45,44,40,41,40,45,45,44,42,43,43,43],"band":[18,20,12,4,16,16,8,11,14,12,13,13,9,13,14,12]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":59,"t_ms":30000,"state":"QUIET","calm_pct":78,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":202,"var":1286,"motion":1171,"limit":2997,"breath":1,"power":15,"trace":[142,354,-26,152,-104],"sub":[45,44,43,43,46,42,43,43,43,45,44,43,43,45,44,43],"band":[18,20,13,5,17,16,9,11,14,12,12,13,8,14,14,12]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":60,"t_ms":30500,"state":"QUIET","calm_pct":80,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":201,"var":1348,"motion":1262,"limit":3015,"breath":1,"power":15,"trace":[116,-25,-226,121,-235],"sub":[43,45,44,43,45,43,44,42,43,43,45,44,43,44,44,43],"band":[18,20,14,6,17,16,9,11,15,12,11,13,8,14,14,12]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":61,"t_ms":31000,"state":"QUIET","calm_pct":81,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":204,"var":1378,"motion":1271,"limit":3036,"breath":1,"power":14,"trace":[137,-4,-21,-122,79],"sub":[44,42,42,43,44,44,42,43,43,44,42,46,42,45,44,42],"band":[18,20,14,8,18,15,9,10,15,11,11,12,8,14,14,12]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":62,"t_ms":31500,"state":"QUIET","calm_pct":82,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":202,"var":1368,"motion":1277,"limit":3056,"breath":1,"power":14,"trace":[162,228,30,-115,-97],"sub":[42,45,43,44,43,45,44,44,43,42,42,42,45,45,42,41],"band":[18,20,15,9,18,15,10,10,15,11,10,12,8,14,14,12]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":63,"t_ms":32000,"state":"QUIET","calm_pct":83,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":0,"impacts":0,"level_x10":199,"var":1312,"motion":1178,"limit":3073,"breath":1,"power":14,"trace":[141,172,-102,-157,106],"sub":[43,44,43,44,42,45,44,43,41,44,41,41,44,42,43,45],"band":[18,19,15,10,18,15,11,10,15,11,9,12,8,14,14,12]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":64,"t_ms":32500,"state":"QUIET","calm_pct":85,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":6,"impacts":0,"level_x10":236,"var":1118,"motion":1021,"limit":3086,"breath":1,"power":15,"trace":[59,-121,-29,16,-97],"sub":[42,40,40,39,43,39,41,40,40,42,43,40,41,43,43,39],"band":[17,19,16,12,19,14,12,9,16,11,9,13,8,14,14,12]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":65,"t_ms":33000,"state":"QUIET","calm_pct":86,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":10,"impacts":0,"level_x10":248,"var":967,"motion":886,"limit":3092,"breath":1,"power":15,"trace":[-119,210,23,232,-130],"sub":[42,41,40,42,41,42,37,41,40,38,40,43,41,43,40,42],"band":[17,18,16,13,19,14,12,9,16,11,9,13,9,15,14,12]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":66,"t_ms":33500,"state":"QUIET","calm_pct":87,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":16,"impacts":0,"level_x10":251,"var":830,"motion":762,"limit":3091,"breath":1,"power":15,"trace":[-52,-130,9,-95,90],"sub":[41,40,42,40,43,40,42,42,39,39,41,43,43,42,40,42],"band":[17,18,16,14,19,14,13,8,16,11,8,13,10,15,14,12]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":67,"t_ms":34000,"state":"QUIET","calm_pct":89,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":21,"impacts":0,"level_x10":254,"var":786,"motion":704,"limit":3047,"breath":1,"power":16,"trace":[90,112,-48,-85,-30],"sub":[41,39,39,41,40,40,37,40,42,42,43,42,41,41,43,40],"band":[17,18,16,15,20,13,14,8,16,12,8,13,10,15,14,12]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":68,"t_ms":34500,"state":"QUIET","calm_pct":90,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":28,"impacts":0,"level_x10":254,"var":798,"motion":707,"limit":3018,"breath":1,"power":17,"trace":[19,32,-91,-115,-148],"sub":[43,40,42,42,40,43,42,42,43,41,42,40,38,44,36,40],"band":[17,17,17,16,20,13,14,7,16,12,8,13,11,15,14,12]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":69,"t_ms":35000,"state":"QUIET","calm_pct":91,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":30,"impacts":0,"level_x10":257,"var":763,"motion":703,"limit":2989,"breath":1,"power":18,"trace":[-9,69,-34,183,-141],"sub":[42,40,40,39,42,40,40,42,42,42,44,37,39,42,40,41],"band":[17,16,17,17,20,12,14,7,16,13,9,13,12,15,15,12]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":70,"t_ms":35500,"state":"QUIET","calm_pct":93,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":30,"impacts":0,"level_x10":251,"var":825,"motion":761,"limit":2978,"breath":1,"power":19,"trace":[17,14,101,-116,-49],"sub":[41,42,39,46,40,43,42,42,40,42,42,37,44,39,43,41],"band":[18,16,17,18,20,12,15,7,15,14,9,13,12,15,15,12]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":71,"t_ms":36000,"state":"QUIET","calm_pct":94,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":36,"impacts":0,"level_x10":254,"var":814,"motion":732,"limit":2973,"breath":1,"power":20,"trace":[-79,-73,15,40,147],"sub":[41,41,39,40,40,43,44,43,40,41,43,37,41,42,44,39],"band":[18,15,17,18,20,12,15,7,15,14,9,13,13,16,15,12]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":72,"t_ms":36500,"state":"QUIET","calm_pct":95,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":34,"impacts":0,"level_x10":255,"var":810,"motion":735,"limit":2965,"breath":1,"power":21,"trace":[190,-81,-22,-27,37],"sub":[42,38,37,38,43,38,41,41,41,43,42,39,39,43,39,42],"band":[18,13,17,19,20,12,15,7,15,15,9,14,14,16,15,12]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":73,"t_ms":37000,"state":"QUIET","calm_pct":97,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":43,"impacts":0,"level_x10":254,"var":795,"motion":721,"limit":2959,"breath":1,"power":22,"trace":[140,-35,94,-31,-36],"sub":[40,41,40,44,40,42,43,38,40,40,42,44,42,41,43,39],"band":[18,12,17,19,20,12,15,8,14,15,9,14,14,16,16,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":74,"t_ms":37500,"state":"QUIET","calm_pct":98,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":50,"impacts":0,"level_x10":255,"var":793,"motion":717,"limit":2939,"breath":1,"power":23,"trace":[-20,-132,36,52,-146],"sub":[42,38,38,39,43,42,41,42,41,42,41,42,41,41,40,40],"band":[17,10,16,20,20,12,16,8,14,16,9,14,15,16,16,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":75,"t_ms":38000,"state":"QUIET","calm_pct":99,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":49,"impacts":0,"level_x10":252,"var":784,"motion":706,"limit":2922,"breath":1,"power":23,"trace":[69,-9,187,-145,-194],"sub":[45,39,40,41,40,38,41,42,42,39,42,39,41,41,42,43],"band":[18,8,16,20,20,13,16,8,14,16,9,14,15,16,16,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":76,"t_ms":38500,"state":"QUIET","calm_pct":100,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":32,"impacts":0,"level_x10":252,"var":791,"motion":716,"limit":2913,"breath":1,"power":24,"trace":[182,16,156,-67,-6],"sub":[41,43,39,41,42,40,41,40,43,41,41,41,42,41,43,42],"band":[17,5,16,20,20,13,16,9,13,16,9,14,15,16,16,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":77,"t_ms":39000,"state":"QUIET","calm_pct":100,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":28,"impacts":0,"level_x10":253,"var":811,"motion":729,"limit":2913,"breath":1,"power":25,"trace":[15,157,264,109,-140],"sub":[41,43,42,42,41,42,44,40,41,38,42,42,40,39,44,40],"band":[17,2,16,20,20,13,15,9,12,17,9,14,16,16,16,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":78,"t_ms":39500,"state":"QUIET","calm_pct":100,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":34,"impacts":0,"level_x10":256,"var":832,"motion":747,"limit":2914,"breath":1,"power":25,"trace":[82,-6,34,120,-86],"sub":[40,40,42,41,41,43,42,43,41,39,43,43,42,40,38,39],"band":[17,0,15,20,20,13,15,9,12,17,9,14,16,16,16,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":79,"t_ms":40000,"state":"QUIET","calm_pct":100,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":42,"impacts":0,"level_x10":252,"var":852,"motion":765,"limit":2915,"breath":1,"power":25,"trace":[-56,-24,-196,-66,-41],"sub":[39,42,42,41,40,42,40,42,42,42,44,43,43,42,43,42],"band":[16,0,15,20,19,13,15,10,11,17,9,14,16,16,16,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":80,"t_ms":40500,"state":"QUIET","calm_pct":100,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":48,"impacts":0,"level_x10":217,"var":932,"motion":845,"limit":2918,"breath":1,"power":26,"trace":[-264,-57,52,171,-12],"sub":[42,41,43,44,43,42,43,43,44,44,42,44,42,43,41,43],"band":[15,2,14,20,19,13,15,10,10,17,9,14,16,16,16,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":81,"t_ms":41000,"state":"QUIET","calm_pct":100,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":47,"impacts":0,"level_x10":204,"var":1165,"motion":1034,"limit":2926,"breath":1,"power":25,"trace":[-69,181,42,96,122],"sub":[43,45,46,42,46,44,42,45,42,43,44,44,42,45,46,45],"band":[14,4,14,20,19,13,14,10,9,17,9,14,17,16,16,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":82,"t_ms":41500,"state":"QUIET","calm_pct":100,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":44,"impacts":0,"level_x10":202,"var":1364,"motion":1197,"limit":2941,"breath":1,"power":25,"trace":[23,-15,87,-151,-68],"sub":[46,45,42,41,43,45,44,46,44,43,42,44,46,45,43,42],"band":[13,5,13,20,19,13,14,11,8,17,9,14,17,16,16,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":83,"t_ms":42000,"state":"QUIET","calm_pct":100,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":42,"impacts":0,"level_x10":205,"var":1412,"motion":1252,"limit":2960,"breath":1,"power":25,"trace":[11,-99,-132,-122,-71],"sub":[44,45,45,42,42,43,42,43,44,44,43,42,43,41,43,38],"band":[11,6,13,19,18,13,14,11,7,17,9,14,17,16,16,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":84,"t_ms":42500,"state":"QUIET","calm_pct":100,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":40,"impacts":0,"level_x10":202,"var":1373,"motion":1251,"limit":2980,"breath":1,"power":24,"trace":[85,22,300,-88,-15],"sub":[43,42,44,42,44,43,43,42,45,43,44,42,43,43,45,41],"band":[9,6,13,19,18,13,13,11,5,17,10,14,17,15,16,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":85,"t_ms":43000,"state":"QUIET","calm_pct":100,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":37,"impacts":0,"level_x10":201,"var":1274,"motion":1162,"limit":2998,"breath":1,"power":23,"trace":[82,324,-7,-46,-134],"sub":[41,45,45,44,41,43,43,43,41,44,45,42,43,43,42,43],"band":[9,6,12,19,18,13,13,12,3,16,10,14,17,15,15,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":86,"t_ms":43500,"state":"QUIET","calm_pct":100,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":36,"impacts":0,"level_x10":203,"var":1272,"motion":1140,"limit":3012,"breath":1,"power":22,"trace":[94,-141,-98,-387,208],"sub":[45,45,42,42,44,43,42,43,44,44,46,42,45,41,43,43],"band":[9,7,12,19,17,13,12,12,0,16,10,14,17,15,15,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":87,"t_ms":44000,"state":"QUIET","calm_pct":100,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":33,"impacts":0,"level_x10":201,"var":1320,"motion":1191,"limit":3029,"breath":1,"power":22,"trace":[-58,-173,168,28,-129],"sub":[46,42,43,42,44,43,42,44,44,42,45,46,42,44,43,44],"band":[8,7,11,18,17,12,12,12,0,16,10,14,17,15,15,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":88,"t_ms":44500,"state":"QUIET","calm_pct":100,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":31,"impacts":0,"level_x10":202,"var":1389,"motion":1239,"limit":3047,"breath":1,"power":21,"trace":[-176,52,86,113,-63],"sub":[44,42,46,43,43,46,43,43,43,45,42,44,44,43,45,43],"band":[8,7,11,18,16,12,12,13,0,15,11,14,17,14,14,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":89,"t_ms":45000,"state":"QUIET","calm_pct":100,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":29,"impacts":0,"level_x10":200,"var":1408,"motion":1308,"limit":3068,"breath":1,"power":20,"trace":[183,230,-87,246,73],"sub":[46,42,46,46,45,43,42,44,43,40,44,43,44,43,41,43],"band":[4,6,10,17,15,11,12,13,3,15,11,14,16,14,14,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":90,"t_ms":45500,"state":"QUIET","calm_pct":100,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":26,"impacts":0,"level_x10":200,"var":1366,"motion":1232,"limit":3086,"breath":1,"power":19,"trace":[-271,118,-110,242,-173],"sub":[43,46,37,45,42,43,43,40,42,41,44,44,44,44,42,45],"band":[2,6,10,17,15,10,12,13,5,15,11,14,16,14,14,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":91,"t_ms":46000,"state":"QUIET","calm_pct":100,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":23,"impacts":0,"level_x10":201,"var":1331,"motion":1198,"limit":3103,"breath":0,"power":18,"trace":[-321,42,-67,21,172],"sub":[44,42,43,47,41,43,40,41,41,41,42,45,43,46,41,47],"band":[2,5,9,16,14,9,11,13,8,15,11,14,16,14,13,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":92,"t_ms":46500,"state":"QUIET","calm_pct":100,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":19,"impacts":0,"level_x10":202,"var":1252,"motion":1130,"limit":3119,"breath":0,"power":17,"trace":[36,34,289,16,-51],"sub":[41,45,40,43,43,45,43,44,43,41,42,43,44,44,44,43],"band":[0,4,8,16,13,8,11,14,10,14,11,13,16,13,13,14]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":93,"t_ms":47000,"state":"QUIET","calm_pct":100,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":16,"impacts":0,"level_x10":202,"var":1256,"motion":1134,"limit":3133,"breath":0,"power":16,"trace":[59,-56,-180,-210,85],"sub":[43,42,41,43,43,44,44,45,43,42,41,42,43,42,44,42],"band":[4,4,8,15,12,7,12,14,11,14,11,13,16,13,13,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":94,"t_ms":47500,"state":"QUIET","calm_pct":100,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":6,"impacts":0,"level_x10":203,"var":1233,"motion":1086,"limit":3145,"breath":0,"power":16,"trace":[25,-313,-170,-228,-96],"sub":[44,45,43,43,43,39,43,43,44,45,44,42,41,43,42,42],"band":[9,5,8,15,11,6,12,14,13,14,11,13,16,13,12,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":95,"t_ms":48000,"state":"QUIET","calm_pct":100,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":6,"impacts":0,"level_x10":201,"var":1207,"motion":1060,"limit":3155,"breath":0,"power":15,"trace":[102,-225,23,-113,-62],"sub":[41,44,41,44,40,44,42,43,42,45,43,45,41,43,42,46],"band":[11,5,8,14,10,4,12,14,14,15,11,13,15,13,12,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":96,"t_ms":48500,"state":"QUIET","calm_pct":100,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":3,"impacts":0,"level_x10":241,"var":1064,"motion":955,"limit":3164,"breath":0,"power":15,"trace":[5,188,109,91,-29],"sub":[42,42,43,42,41,43,40,41,40,40,40,42,41,40,39,41],"band":[10,4,8,14,9,3,12,14,15,15,11,12,15,13,12,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":97,"t_ms":49000,"state":"QUIET","calm_pct":100,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":22,"impacts":0,"level_x10":249,"var":950,"motion":851,"limit":3168,"breath":0,"power":15,"trace":[34,-70,36,-169,-7],"sub":[42,41,41,40,40,44,42,42,40,41,43,42,42,42,41,41],"band":[10,3,7,13,7,3,12,14,16,15,11,12,15,13,12,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":98,"t_ms":49500,"state":"QUIET","calm_pct":100,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":28,"impacts":0,"level_x10":254,"var":834,"motion":761,"limit":3165,"breath":0,"power":15,"trace":[-45,32,-74,10,-211],"sub":[39,39,39,42,40,42,42,41,41,38,43,39,42,40,41,42],"band":[11,3,6,12,5,4,13,14,17,15,11,12,15,13,12,13]}
+SENSE1 {"v":1,"src":"computed","kind":"csi","n":52,"seq":99,"t_ms":50000,"state":"QUIET","calm_pct":100,"breath_valid":0,"breath_bpm_x10":0,"snr_db_x10":32,"impacts":0,"level_x10":250,"var":826,"motion":747,"limit":3134,"breath":0,"power":15,"trace":[140,177,248,-213,-32],"sub":[39,41,41,43,42,42,43,43,41,41,41,42,41,44,42,44],"band":[9,3,7,12,4,5,13,14,18,16,11,12,15,13,12,13]}
+</script>
+</body>
+</html>

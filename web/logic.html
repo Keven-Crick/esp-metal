@@ -1,0 +1,1525 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->
+<!-- Keven Crick. Logic analyzer in one file. It needs no server and no network: open it from disk.
+     The first script is an exact copy of web/logic_core.js. After a change there, run
+     node tests/test_logic_web.mjs --embed -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#000000">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>Logic analyzer</title>
+<link rel="icon" href="data:,">
+<style>
+/* Black, neutral greys, and colour only where it says something: in the diagram, the values and the states.
+   The values are those of web/styles.css, repeated here because this page is a single file. */
+:root {
+  color-scheme: dark;
+  --bg: #000;
+  --panel: #0a0a0a;
+  --field: #121212;
+  --hover: #1c1c1c;
+  --line: #1f1f1f;
+  --edge: #262626;
+  --text: #f4f4f4;
+  --muted: #969696;
+  --good: #3ddc6b;
+  --warn: #ffb224;
+  --bad: #ff6a5c;
+  --mono: ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100vh;
+  min-height: 720px;
+  margin: 0;
+  padding: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, "Liberation Sans", sans-serif;
+}
+h1 { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+p, dl, dd { margin: 0; }
+section { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+
+button, .button, select, input { height: 32px; padding: 0 10px; border: 1px solid var(--edge); border-radius: 8px; background: var(--field); color: var(--text); font: inherit; }
+select, input { min-width: 0; padding: 0 6px; }
+option { background: var(--field); }
+button, .button { display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; cursor: pointer; }
+button:hover:enabled, .button:hover, select:hover, input:hover { border-color: #404040; }
+button:hover:enabled, .button:hover { background: var(--hover); }
+button:disabled { opacity: .4; cursor: default; }
+.primary { border-color: var(--text); background: var(--text); color: #000; font-weight: 600; }
+.primary:hover:enabled { border-color: #fff; background: #fff; }
+:focus-visible, .button:focus-within { outline: 2px solid var(--text); outline-offset: 2px; }
+
+header { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tabs { display: flex; padding: 2px; border: 1px solid var(--edge); border-radius: 10px; background: var(--panel); }
+.tabs button { height: 28px; border-color: transparent; background: none; color: var(--muted); }
+.tabs button[aria-pressed=true] { background: #2b2b2b; color: var(--text); }
+#origin { margin-right: auto; padding: 0 9px; border-radius: 9px; background: var(--warn); color: #000; font-size: 11px; font-weight: 600; line-height: 19px; }
+#origin.file { background: #2b2b2b; color: var(--text); overflow-wrap: anywhere; }
+#file { position: absolute; width: 1px; height: 1px; opacity: 0; }
+#problem { flex: none; padding: 8px 12px; border: 1px solid var(--bad); border-radius: 12px; color: var(--bad); }
+
+#scope { display: flex; flex: 1; flex-direction: column; min-height: 0; background: var(--bg); }
+.bar { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px 20px; padding: 8px 11px 4px; }
+#readout { display: flex; flex-wrap: wrap; gap: 2px 20px; }
+#readout div { display: flex; align-items: baseline; gap: 7px; }
+dt { color: var(--muted); font-size: 12px; }
+#readout dd { min-width: 82px; font: 15px var(--mono); }
+#under { flex: 1; color: var(--muted); font-size: 12px; }
+.group { display: flex; gap: 4px; }
+.group button, .group select { height: 28px; }
+.group button { min-width: 30px; }
+#diagram { display: block; flex: 1; width: 100%; min-height: 0; cursor: crosshair; touch-action: pan-y; }
+.foot { flex: none; min-height: 34px; padding: 4px 11px 8px; color: var(--muted); font-size: 12px; }
+#check { display: flex; flex-wrap: wrap; gap: 6px; }
+#check:empty { display: none; }
+#check span { padding: 0 9px; border: 1px solid currentColor; border-radius: 9px; font: 11px/18px var(--mono); }
+#facts { margin-left: auto; font-variant-numeric: tabular-nums; }
+#rate-field { display: flex; align-items: center; gap: 8px; }
+#rate-field input { width: 104px; height: 26px; font: 12px var(--mono); }
+
+#panels { display: grid; flex: none; grid-template-columns: 284px minmax(0, 1fr) 416px 292px; gap: 8px; height: 246px; }
+#panels section { min-width: 0; padding: 0 3px 8px 11px; overflow: auto; scrollbar-gutter: stable; }
+table { width: 100%; border-collapse: collapse; font: 12px/1.5 var(--mono); }
+th { position: sticky; top: 0; padding: 8px 10px 4px 0; background: var(--panel); color: var(--muted); font: 12px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Liberation Sans", sans-serif; text-align: left; white-space: nowrap; }
+td { padding: 2px 10px 2px 0; vertical-align: top; overflow-wrap: anywhere; }
+.number { text-align: right; }
+.number, .fixed { white-space: nowrap; }
+#glitches .number .dim { display: block; }
+tr[data-start] { cursor: pointer; }
+tr[data-start]:hover td { background: var(--hover); }
+td button { height: auto; padding: 0; border: 0; background: none; color: inherit; font: inherit; }
+td button:hover:enabled { background: none; text-decoration: underline; }
+.dim { color: var(--muted); }
+.good { color: var(--good); }
+.bad { color: var(--bad); }
+
+fieldset { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px 6px; margin: 0; padding: 9px 0 0; border: 0; }
+legend { float: left; grid-column: 1 / -1; padding: 0; }
+.check { display: flex; align-items: center; gap: 9px; cursor: pointer; }
+.check input { appearance: none; position: relative; width: 32px; height: 18px; margin: 0; padding: 0; border-color: #404040; border-radius: 9px; cursor: pointer; }
+.check input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); transition: left .12s; }
+.check input:checked { border-color: var(--text); background: var(--text); }
+.check input:checked::after { left: 16px; background: #000; }
+fieldset > label { display: grid; gap: 1px; min-width: 0; color: var(--muted); font-size: 11px; }
+fieldset > label select, fieldset > label input { width: 100%; height: 27px; padding: 0 3px; font-size: 12px; }
+fieldset .wide { grid-column: span 2; }
+fieldset p { grid-column: 1 / -1; color: var(--bad); font-size: 12px; }
+fieldset:not(:has(.check input:checked)) > :not(legend) { display: none; }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 5px; background: #3a3a3a content-box; }
+::-webkit-scrollbar-thumb:hover { background-color: #666; }
+@supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: #3a3a3a transparent; } } /* Firefox */
+
+@media (max-width: 1240px) {
+  body { height: auto; min-height: 0; }
+  #diagram { flex: none; height: 460px; }
+  #under { flex-basis: 100%; order: 1; }
+  #panels { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); height: auto; }
+  #panels section { max-height: 246px; }
+}
+@media (max-width: 720px) {
+  .tabs { width: 100%; }
+  .tabs button { flex: 1; height: 36px; padding: 0 4px; }
+  #origin { order: -1; }
+  header > .button, header > .primary { flex: 1; }
+  button, .button, select, input { height: 40px; }
+  .group button, .group select { height: 36px; }
+  .group button { min-width: 40px; }
+  #readout dd { min-width: 74px; }
+  #under { display: none; }
+  #facts { margin-left: 0; }
+  #panels { grid-template-columns: minmax(0, 1fr); }
+  #panels section { max-height: 300px; }
+  #panels section:first-child { max-height: none; }
+  fieldset > label select, fieldset > label input { height: 36px; }
+}
+</style>
+</head>
+<body>
+<h1>Logic analyzer</h1>
+<header>
+  <div id="examples" class="tabs" role="group" aria-label="Examples"></div>
+  <p id="origin"></p>
+  <label class="button">Open .ebm1<input id="file" type="file" accept=".ebm1,.ebm,.bin"></label>
+  <button id="export" class="primary">Export .vcd</button>
+</header>
+<p id="problem" role="alert" hidden></p>
+
+<section id="scope" aria-label="Timing diagram">
+  <div class="bar">
+    <dl id="readout">
+      <div><dt>t1</dt><dd id="t1"></dd></div>
+      <div><dt>t2</dt><dd id="t2"></dd></div>
+      <div><dt>Δt</dt><dd id="dt"></dd></div>
+      <div><dt title="1 / Δt">f</dt><dd id="f"></dd></div>
+    </dl>
+    <p id="under"></p>
+    <div class="group" role="group" aria-label="Jump">
+      <select id="kind" aria-label="What to jump to"></select>
+      <button id="previous" aria-label="Previous" title="Previous (P)">‹</button>
+      <button id="next" aria-label="Next" title="Next (N)">›</button>
+    </div>
+    <div class="group" role="group" aria-label="Zoom">
+      <button id="zoom-out" aria-label="Zoom out" title="Zoom out (−)">−</button>
+      <button id="zoom-in" aria-label="Zoom in" title="Zoom in (+)">+</button>
+      <button id="fit" title="Show all (0)">All</button>
+    </div>
+  </div>
+  <canvas id="diagram" tabindex="0" role="img"></canvas>
+  <div class="bar foot">
+    <div id="check"></div>
+    <p id="about"></p>
+    <label id="rate-field">Samples per second<input id="rate" inputmode="numeric" autocomplete="off"></label>
+    <p id="facts"></p>
+  </div>
+</section>
+
+<main id="panels">
+  <section aria-label="Decoders">
+    <fieldset id="spi">
+      <legend><label class="check"><input type="checkbox" data-key="on">SPI</label></legend>
+      <label>CLK<select data-key="clk" data-pin></select></label>
+      <label>MOSI<select data-key="mosi" data-pin="optional"></select></label>
+      <label>MISO<select data-key="miso" data-pin="optional"></select></label>
+      <label>CS<select data-key="cs" data-pin="optional"></select></label>
+      <label class="wide">Mode (CPOL, CPHA)<select data-key="mode"><option value="0">0 (0, 0)</option><option value="1">1 (0, 1)</option><option value="2">2 (1, 0)</option><option value="3">3 (1, 1)</option></select></label>
+      <label class="wide">Bit order<select data-key="lsbFirst"><option value="0">MSB first</option><option value="1">LSB first</option></select></label>
+    </fieldset>
+    <fieldset id="i2c">
+      <legend><label class="check"><input type="checkbox" data-key="on">I2C</label></legend>
+      <label>SDA<select data-key="sda" data-pin></select></label>
+      <label>SCL<select data-key="scl" data-pin></select></label>
+    </fieldset>
+    <fieldset id="uart">
+      <legend><label class="check"><input type="checkbox" data-key="on">UART 8N1</label></legend>
+      <label>RX<select data-key="rx" data-pin></select></label>
+      <label class="wide">Baud<input data-key="baud" inputmode="numeric" autocomplete="off"></label>
+    </fieldset>
+  </section>
+  <section aria-label="Messages"><table id="messages"><thead><tr><th class="number">Start</th><th>Bus</th><th>Bytes in hex</th></tr></thead><tbody></tbody></table></section>
+  <section aria-label="Pulse widths"><table id="channels"><thead><tr><th>Pulse widths</th><th class="number">Edges</th><th class="number">Shortest</th><th class="number">Median</th><th class="number">Longest</th></tr></thead><tbody></tbody></table></section>
+  <section aria-label="Glitches"><table id="glitches"><thead><tr><th class="number">Glitch</th><th></th><th class="number">Width</th><th class="number">Usual</th></tr></thead><tbody></tbody></table></section>
+</main>
+
+<script id="core">
+/* SPDX-License-Identifier: MIT OR Apache-2.0 */
+/* Keven Crick. Logic captures without a board, a server or a library: read an EBM1 burst of eight one-bit
+ * channels, measure every pulse and find the odd ones, decode SPI, I2C and UART, write a VCD file.
+ *
+ * Plain script: a browser gets globalThis.LogicCore, Node gets module.exports, and an ES module can import it
+ * for the global. web/logic.html carries an exact copy, so that the page works as a single file.
+ *
+ * A capture is a Uint8Array with one byte per sample: bit 0 is CH0, bit 7 is CH7. Every position and every
+ * width is a whole number of samples. Input that cannot be right throws a LogicError. */
+(function (root, factory) {
+  'use strict';
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.LogicCore = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+
+  class LogicError extends Error {}
+  const fail = (message) => { throw new LogicError(message); };
+  const CHANNELS = 8;
+
+  /* ---------- EBM1 ---------- */
+
+  /* CRC-32C (Castagnoli, reflected 0x82F63B78) */
+  const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, i) => {
+    let c = i;
+    for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (c & 1 ? 0x82f63b78 : 0);
+    return c >>> 0;
+  });
+
+  function crc32c(...parts) {
+    let c = 0xffffffff;
+    for (const p of parts) for (let i = 0; i < p.length; i++) c = CRC_TABLE[(p[i] ^ c) & 255] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  }
+
+  const MAGIC = 0x45424d31, HEADER = 28, CLOSE = 25;
+
+  /* Read one finished burst: raw data frames numbered from 0, then one close frame with the totals. The payload
+   * bytes are the samples. A stream that is damaged, incomplete or continues after its end gives no samples.
+   * Returns { samples, frames: [{ start, length, crc }], bytes }. */
+  function decodeEbm1(bytes) {
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const u64 = (at) => dv.getBigUint64(at, true);
+    const frames = [], parts = [];
+    let at = 0, total = 0;
+    while (at < bytes.length) {
+      const name = 'frame ' + frames.length;
+      if (at + HEADER > bytes.length) fail(name + ' is cut off inside its header');
+      if (dv.getUint32(at) !== MAGIC) fail(at ? name + ' does not start with EBM1' : 'this is not an EBM1 stream');
+      const [version, flags, codec, reserved] = bytes.subarray(at + 4, at + 8);
+      const seq = u64(at + 8), count = dv.getUint32(at + 16, true), size = dv.getUint32(at + 20, true), crc = dv.getUint32(at + 24, true);
+      const body = at + HEADER, end = body + size;
+      if (end > bytes.length) fail(name + ' is cut off: ' + size + ' bytes announced, ' + (bytes.length - body) + ' present');
+      const payload = bytes.subarray(body, end);
+      if (crc32c(bytes.subarray(at, at + 24), payload) !== crc) fail(name + ' is damaged: its CRC-32C does not match');
+      if (version !== 1 || reserved !== 0) fail(name + ' has an unknown EBM1 version');
+      at = end;
+      if (flags === 1) {
+        if (count !== 0 || codec !== 0 || size !== CLOSE) fail('the close frame has a wrong shape');
+        const produced = u64(body), emitted = u64(body + 8), dropped = u64(body + 16);
+        if (dropped !== 0n) fail('the chip dropped ' + dropped + ' frames, so the capture has gaps');
+        if (bytes[body + 24] !== 1) fail('the chip did not finish this stream');
+        if (seq !== emitted || emitted !== BigInt(frames.length) || produced * 2n !== BigInt(total)) fail('the totals in the close frame do not match the data');
+        if (at !== bytes.length) fail((bytes.length - at) + ' bytes follow the close frame');
+        if (!total) fail('the stream has no data');
+        const samples = new Uint8Array(total);
+        parts.forEach((p, i) => samples.set(p, frames[i].start));
+        return { samples, frames, bytes: bytes.length };
+      }
+      if (flags !== 0 || codec !== 0) fail(name + ' does not hold raw samples');
+      if (seq !== BigInt(frames.length)) fail(name + ' is missing: number ' + seq + ' comes in its place');
+      if (count < 1 || count > 65536 || size !== count * 2) fail(name + ' has a wrong length');
+      frames.push({ start: total, length: size, crc });
+      parts.push(payload);
+      total += size;
+    }
+    return fail(bytes.length ? 'the close frame is missing, so the end may be missing too' : 'the file is empty');
+  }
+
+  /* The same framing as the firmware: two samples per 16-bit component, 2048 samples per frame. */
+  function encodeEbm1(samples, perFrame = 2048) {
+    if (!samples.length || samples.length % 2 || perFrame % 2) fail('EBM1 carries an even number of samples');
+    const count = Math.ceil(samples.length / perFrame);
+    const out = new Uint8Array(samples.length + (count + 1) * HEADER + CLOSE), dv = new DataView(out.buffer);
+    let at = 0;
+    const put = (seq, flags, components, payload) => {
+      dv.setUint32(at, MAGIC);
+      out[at + 4] = 1; out[at + 5] = flags;
+      dv.setBigUint64(at + 8, BigInt(seq), true);
+      dv.setUint32(at + 16, components, true);
+      dv.setUint32(at + 20, payload.length, true);
+      dv.setUint32(at + 24, crc32c(out.subarray(at, at + 24), payload), true);
+      out.set(payload, at + HEADER);
+      at += HEADER + payload.length;
+    };
+    for (let seq = 0; seq < count; seq++) {
+      const payload = samples.subarray(seq * perFrame, (seq + 1) * perFrame);
+      put(seq, 0, payload.length / 2, payload);
+    }
+    const close = new Uint8Array(CLOSE), totals = new DataView(close.buffer);
+    totals.setBigUint64(0, BigInt(samples.length / 2), true);
+    totals.setBigUint64(8, BigInt(count), true);
+    close[24] = 1;
+    put(count, 1, 0, close);
+    return out;
+  }
+
+  /* ---------- Pulses ---------- */
+
+  /* For each channel, the position of every sample that differs from the one before. */
+  function findEdges(samples) {
+    const scan = (found) => {
+      for (let i = 1; i < samples.length; i++) {
+        for (let x = samples[i] ^ samples[i - 1]; x; x &= x - 1) found(31 - Math.clz32(x & -x), i);
+      }
+    };
+    const count = new Uint32Array(CHANNELS);
+    scan((ch) => { count[ch]++; });
+    const edges = Array.from(count, (n) => new Uint32Array(n));
+    count.fill(0);
+    scan((ch, i) => { edges[ch][count[ch]++] = i; });
+    return edges;
+  }
+
+  const sum = (values) => { let s = 0; for (const v of values) s += v; return s; };
+
+  /* counts: Map from width to number of pulses. */
+  function spread(counts) {
+    const widths = [...counts.keys()].sort((a, b) => a - b), n = sum(counts.values());
+    const ranked = (rank) => widths.find((w) => (rank -= counts.get(w)) < 0);
+    return n ? { min: widths[0], median: (ranked((n - 1) >> 1) + ranked(n >> 1)) / 2, max: widths.at(-1) } : { min: null, median: null, max: null };
+  }
+
+  /* Which widths are normal for the pulses of one level. A clock that is not in step with the sample clock
+   * alternates between two neighbouring widths, so one sample more or less means nothing. */
+  function normalWidths(counts) {
+    const n = sum(counts.values());
+    if (n < 8) return null;
+    let usual = 0;
+    for (const [w, c] of counts) if (!usual || c > counts.get(usual) || (c === counts.get(usual) && w < usual)) usual = w;
+    const near = counts.get(usual) + (counts.get(usual - 1) || 0) + (counts.get(usual + 1) || 0);
+    return near >= 0.9 * n ? { usual, shortest: usual - 1, longest: usual + 1 } : { usual, shortest: usual / 3, longest: Infinity };
+  }
+
+  /* Measure every complete pulse. The first and the last level of a channel are cut off by the ends of the
+   * capture, so they are not pulses.
+   *
+   * A glitch is a pulse with an abnormal width. expected[channel] is the only right width, if it is known.
+   * Otherwise the usual width of each level is the most frequent one, and there have to be 8 pulses to tell:
+   *   - A steady channel (90 % of the pulses within one sample of the usual width): every shorter pulse is a
+   *     glitch. So is a longer one, unless the channel also rests, as the clock of a bus does.
+   *   - Any other channel carries data: a pulse shorter than a third of the usual width is a glitch.
+   *
+   * frames (from decodeEbm1) does not change any width: pulses are measured straight across frame boundaries.
+   * It only fills in boundary, the first sample of a frame that starts inside or at an end of the glitch.
+   *
+   * Returns per channel { first, edges, pulses, min, median, max, glitches: [{ channel, start, width, level,
+   * usual, boundary }] }. first is the level of sample 0. min, median and max are null without a complete pulse. */
+  function measure(samples, { frames = [], expected = [] } = {}) {
+    return findEdges(samples).map((edges, channel) => {
+      const first = samples[0] >> channel & 1, pulses = Math.max(0, edges.length - 1);
+      const level = (k) => first ^ (k + 1 & 1), width = (k) => edges[k + 1] - edges[k];
+      const both = new Map(), each = [new Map(), new Map()];
+      for (let k = 0; k < pulses; k++) for (const c of [both, each[level(k)]]) c.set(width(k), (c.get(width(k)) || 0) + 1);
+      const all = spread(both), only = expected[channel];
+      const normal = only ? Array(2).fill({ usual: only, shortest: only, longest: only }) : each.map(normalWidths);
+      const rests = !only && Math.max(all.max, edges[0], samples.length - edges.at(-1)) > 8 * Math.max(...normal.map((n) => (n ? n.usual : 0)));
+      const glitches = [];
+      for (let k = 0, f = 1; k < pulses; k++) {
+        const n = normal[level(k)], w = width(k), start = edges[k];
+        if (!n || (w >= n.shortest && (w <= n.longest || rests))) continue;
+        while (f < frames.length && frames[f].start < start) f++;
+        const boundary = f < frames.length && frames[f].start <= start + w ? frames[f].start : null;
+        glitches.push({ channel, start, width: w, level: level(k), usual: n.usual, boundary });
+      }
+      return { first, edges, pulses, ...all, glitches };
+    });
+  }
+
+  /* The test signal that the firmware edma40_zero_discard puts on its own inputs: a timer on each of CH0 to CH3
+   * and fixed levels on the others, with CH7 low and CH6 high as guard bits. The numbers are those of
+   * baremetal/sci/zero_discard_audit.h: half periods in samples, at 40 MHz. */
+  const EDMA40 = { widths: [20, 10, 40, 80], guardMask: 0xc0, guard: 0x40 };
+
+  /* The check that the firmware makes on such a burst. Returns null if this is some other signal, otherwise
+   * { guardBad: number of samples with wrong guard bits, channels: as measure() with the known widths, wrong:
+   * number of pulses on CH0 to CH3 with another width, seam: see below }.
+   *
+   * seam is the first sample that went into the second memory. The result has the width of the pulse across it
+   * for each timer. If an edge falls exactly on it, two pulses touch it: then a wrong one counts, the last if both
+   * are wrong. */
+  function checkEdma40(samples, { frames = [], seam = 0 } = {}) {
+    const channels = measure(samples, { frames, expected: EDMA40.widths }), timers = channels.slice(0, 4);
+    if (timers.some((c, ch) => c.median !== EDMA40.widths[ch])) return null;
+    let guardBad = 0;
+    for (let i = 0; i < samples.length; i++) if ((samples[i] & EDMA40.guardMask) !== EDMA40.guard) guardBad++;
+    const across = ({ edges }, ch) => {
+      const k = edges.findIndex((e) => e >= seam), widths = [edges[k] - edges[k - 1]];
+      if (edges[k] === seam) widths.push(edges[k + 1] - edges[k]);
+      return widths.findLast((w) => w !== EDMA40.widths[ch]) || widths[0];
+    };
+    return { guardBad, channels, wrong: sum(timers.map((c) => c.glitches.length)), seam: seam ? timers.map(across) : null };
+  }
+
+  /* ---------- Protocols ---------- */
+
+  /* Every decoder returns a list of messages { start, end, bytes, extraBits, complete, ... }. at in a byte lists
+   * the samples where its bits were read. extraBits counts bits at the end that do not make a byte. complete is
+   * false if the capture begins or ends inside the message. */
+
+  function checkChannels(bus, lines) {
+    const used = Object.entries(lines).filter(([, ch]) => ch !== null);
+    for (const [line, ch] of used) if (!Number.isInteger(ch) || ch < 0 || ch >= CHANNELS) fail(bus + ' needs a channel for ' + line);
+    if (new Set(used.map(([, ch]) => ch)).size < used.length) fail(bus + ' needs a different channel for each line');
+  }
+
+  /* A message is the time while CS is low. Without CS (null) the whole capture is one message. mode is
+   * 2 * CPOL + CPHA. CPOL is the level of the clock at rest. With CPHA 0 a bit is read when the clock leaves that
+   * level, with CPHA 1 when it returns. A byte lasts from the first to the last clock edge of its eight bits:
+   * { start, end, mosi, miso, at }. */
+  function decodeSpi(samples, { clk, mosi = null, miso = null, cs = null, mode = 0, lsbFirst = false }) {
+    checkChannels('SPI', { CLK: clk, MOSI: mosi, MISO: miso, CS: cs });
+    if (![0, 1, 2, 3].includes(mode)) fail('SPI has the modes 0 to 3');
+    const rest = mode >> 1, readOnReturn = (mode & 1) === 1, messages = [];
+    const selected = (v) => cs === null || !(v >> cs & 1);
+    let message = null, byte = null;
+    const open = (at, complete) => { message = { start: at, end: at, bytes: [], extraBits: 0, complete }; byte = null; };
+    const endByte = (at) => { byte.end = at; message.bytes.push(byte); byte = null; };
+    const close = (at, complete) => {
+      if (byte && byte.at.length === 8) endByte(at);
+      if (byte) message.extraBits = byte.at.length;
+      message.end = at;
+      message.complete = message.complete && complete;
+      messages.push(message);
+      message = null;
+    };
+    const shift = (value, bit, n) => (lsbFirst ? value | bit << n : value << 1 | bit);
+    if (selected(samples[0])) open(0, cs === null);
+    for (let i = 1; i < samples.length; i++) {
+      const was = samples[i - 1], now = samples[i];
+      if (was === now) continue;
+      if (selected(was) !== selected(now)) { if (selected(now)) open(i, true); else close(i, true); }
+      if (!message || !((was ^ now) >> clk & 1)) continue;
+      const returns = (now >> clk & 1) === rest;
+      if (!byte && (readOnReturn || !returns)) byte = { start: i, end: i, mosi: mosi === null ? null : 0, miso: miso === null ? null : 0, at: [] };
+      if (returns === readOnReturn) {
+        if (mosi !== null) byte.mosi = shift(byte.mosi, now >> mosi & 1, byte.at.length);
+        if (miso !== null) byte.miso = shift(byte.miso, now >> miso & 1, byte.at.length);
+        byte.at.push(i);
+      }
+      if (returns && byte && byte.at.length === 8) endByte(i);
+    }
+    if (message) close(samples.length, cs === null);
+    return messages.filter((m) => cs !== null || m.bytes.length || m.extraBits);
+  }
+
+  /* A message begins with START and ends with STOP, a repeated START or the capture: ended is 'STOP', 'REP-START'
+   * or null. Its first byte holds the address and the direction, also given as address and read (null if that
+   * byte is not complete). { start, end } of a message are the edges of SDA that make those conditions. A bit is
+   * read when SCL rises and counts once SCL falls again, because SDA may still turn it into a START or STOP.
+   * Bytes: { start, end, value, ack, ackStart, ackEnd, at }. */
+  function decodeI2c(samples, { sda, scl }) {
+    checkChannels('I2C', { SDA: sda, SCL: scl });
+    const messages = [];
+    let message = null, byte = null, bit = null;
+    const close = (at, ended) => {
+      const [first] = message.bytes;
+      Object.assign(message, { end: at, ended, complete: ended !== null, extraBits: byte ? byte.at.length : 0 });
+      if (first) { message.address = first.value >> 1; message.read = (first.value & 1) === 1; }
+      messages.push(message);
+      message = byte = bit = null;
+    };
+    for (let i = 1; i < samples.length; i++) {
+      const now = samples[i], changed = now ^ samples[i - 1], high = now >> scl & 1, data = now >> sda & 1;
+      if (changed >> scl & 1) {
+        if (!message) continue;
+        if (high) { bit = { data, at: i }; continue; }
+        if (!bit) continue;
+        byte = byte || { start: bit.at, end: i, value: 0, ack: false, ackStart: 0, ackEnd: 0, at: [] };
+        if (byte.at.length < 8) {
+          byte.value = byte.value << 1 | bit.data;
+          byte.at.push(bit.at);
+          byte.end = i;
+        } else {
+          Object.assign(byte, { ack: !bit.data, ackStart: bit.at, ackEnd: i });
+          message.bytes.push(byte);
+          byte = null;
+        }
+        bit = null;
+      } else if (high && changed >> sda & 1) {
+        const repeated = message !== null;
+        if (message) close(i, data ? 'STOP' : 'REP-START');
+        if (!data) message = { start: i, end: i, repeated, address: null, read: null, bytes: [], extraBits: 0, ended: null, complete: false };
+      }
+    }
+    if (message) close(samples.length, null);
+    return messages;
+  }
+
+  /* 8 data bits, no parity, 1 stop bit, idle high. Every bit is read in its middle. A pause of more than nine bits
+   * ends a message. Bytes: { start, end, value, error, sure, at }, where at has all ten bits.
+   * error: 'framing' if the stop bit is low, 'break' if the line is low all the time.
+   * sure: false as long as a character may already have been under way when the capture began, or after an error,
+   * because then a data bit can pass for a start bit. No character has more than nine high bits in a row, so once
+   * the line has been high for longer, the next fall is a start bit. */
+  function decodeUart(samples, { rx, baud, rate }) {
+    checkChannels('UART', { RX: rx });
+    const bit = rate / baud, n = samples.length, level = (i) => samples[i] >> rx & 1, messages = [];
+    if (!(baud > 0 && bit >= 3)) fail('UART needs a baud rate of at most a third of the sample rate');
+    let message = null, sure = false, highSince = 0;
+    for (let i = 1; i < n; i++) {
+      if (level(i) === level(i - 1)) continue;
+      if (level(i)) { highSince = i; continue; }
+      /* The line fell between two samples, so take the middle. */
+      const at = Array.from({ length: 10 }, (_, k) => Math.round(i - 0.5 + (k + 0.5) * bit));
+      if (at[0] < n && level(at[0])) { i = at[0]; continue; } /* shorter than half a bit: not a start bit */
+      if (i - highSince > 9 * bit) sure = true;
+      if (!message || i - message.end > 9 * bit) messages.push(message = { start: i, end: i, bytes: [], extraBits: 0, complete: true });
+      if (at[9] >= n) {
+        Object.assign(message, { end: n, extraBits: at.filter((a) => a < n).length, complete: false });
+        break;
+      }
+      let value = 0;
+      for (let k = 0; k < 8; k++) value |= level(at[k + 1]) << k;
+      const error = level(at[9]) ? null : value ? 'framing' : 'break';
+      message.end = Math.min(n, Math.round(i + 10 * bit));
+      message.bytes.push({ start: i, end: message.end, value, error, sure, at });
+      if (error) sure = false;
+      i = highSince = at[9];
+      while (level(highSince - 1)) highSince--;
+    }
+    return messages;
+  }
+
+  /* ---------- VCD ---------- */
+
+  /* IEEE 1364 allows steps of 1, 10 or 100 units only, and GTKWave's converter reads "25 ns" as 1 s. So take the
+   * largest legal step that divides the sample period: 40 MHz becomes 25 steps of 1 ns. A period that no step
+   * divides, as at 24 MHz, gets at least 100 steps, and toVcd() rounds each time by itself, so errors do not add up. */
+  function vcdStep(rate) {
+    if (!Number.isInteger(rate) || rate < 1 || rate > 1e12) fail('the sample rate has to be a whole number of Hz, up to 1 THz');
+    const second = 1e15, power = (p) => Number('1e' + p); /* in fs */
+    let p = 15;
+    while (p >= 0 && second % (rate * power(p))) p--;
+    if (p < 0) for (p = 15; p > 0 && rate * power(p) * 100 > second;) p--;
+    return { scale: power(p % 3) + ' ' + ['fs', 'ps', 'ns', 'us', 'ms', 's'][Math.floor(p / 3)], perSample: second / (rate * power(p)) };
+  }
+
+  /* Only changes are written. The last time stamp is the end of the capture, so that no reader cuts off the
+   * final level. date and comment are optional text. */
+  function toVcd(samples, { rate, date = '', comment = '' }) {
+    const { scale, perSample } = vcdStep(rate), id = (ch) => String.fromCharCode(33 + ch), channels = [...Array(CHANNELS).keys()];
+    const text = (s) => s.replace(/[^ -#%-~]+/g, '-'); /* ASCII, and no $ that could end the section */
+    const out = ['$version logic_core.js $end'], stamp = (i) => out.push('#' + Math.round(i * perSample));
+    const value = (i, ch) => out.push((samples[i] >> ch & 1) + id(ch));
+    if (date) out.unshift('$date ' + text(date) + ' $end');
+    if (comment) out.push('$comment ' + text(comment) + ' $end');
+    out.push('$timescale ' + scale + ' $end', '$scope module logic $end');
+    for (const ch of channels) out.push('$var wire 1 ' + id(ch) + ' CH' + ch + ' $end');
+    out.push('$upscope $end', '$enddefinitions $end');
+    stamp(0);
+    out.push('$dumpvars');
+    for (const ch of channels) value(0, ch);
+    out.push('$end');
+    for (let i = 1; i < samples.length; i++) {
+      const changed = samples[i] ^ samples[i - 1];
+      if (!changed) continue;
+      stamp(i);
+      for (const ch of channels) if (changed >> ch & 1) value(i, ch);
+    }
+    stamp(samples.length);
+    return out.join('\n') + '\n';
+  }
+
+  return { LogicError, EDMA40, crc32c, decodeEbm1, encodeEbm1, measure, checkEdma40, decodeSpi, decodeI2c, decodeUart, toVcd };
+});
+</script>
+<!-- The recorded burst, byte for byte: stream C_HYBRID_16K_B32 of ebm_s3_edma40_zero_discard_flash.bin (SHA-256
+     560f0cfad953c6b351931273a12a53e82cd7f1682a8a58a060e4ccec9fe48943, listed in docs/PROVENANCE.md), first boot from flash
+     on a XIAO ESP32-S3 on 2026-12-31. The chip computed every CRC-32C in it. SHA-256 of the 33,269 bytes:
+     dcd9802e06cb36bff4d95a8982e397ae6a3cf3929a2c53d02412aa93b734734f -->
+<script id="burst" type="text/plain">
+RUJNMQEAAAAAAAAAAAAAAAAEAAAACAAAEGPF+UNCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExM
+TE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhI
+SEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBARERERERE
+REZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBA
+QEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExM
+TE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhI
+SEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBARERERERE
+REZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBA
+QEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExM
+TE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhI
+SEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBARERERERE
+REZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBA
+QEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExM
+TE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhI
+SEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBARERERERE
+REZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBA
+QEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExM
+TE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBARUJNMQEAAAABAAAAAAAAAAAEAAAACAAAWcJUdkBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09N
+TU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NB
+QUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dF
+RUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJ
+SUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09N
+TU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NB
+QUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dF
+RUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJ
+SUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09N
+TU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NB
+QUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dF
+RUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJ
+SUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09N
+TU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NB
+QUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dF
+RUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJ
+SUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09N
+TU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5ORUJNMQEAAAACAAAAAAAAAAAEAAAACAAAnD/dwE5ORkZGR0dFRUVFRUVFRUVFR0dH
+R0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tL
+S0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09P
+T09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0ND
+Q0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dH
+R0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tL
+S0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09P
+T09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0ND
+Q0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dH
+R0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tL
+S0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09P
+T09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0ND
+Q0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dH
+R0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tL
+S0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09P
+T09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0ND
+Q0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dH
+R0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJRUJNMQEAAAADAAAA
+AAAAAAAEAAAACAAAMYGEhElJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERE
+RERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBA
+QEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExM
+TExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhI
+SEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERE
+RERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBA
+QEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExM
+TExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhI
+SEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERE
+RERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBA
+QEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExM
+TExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhI
+SEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERE
+RERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBA
+QEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExM
+TExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhI
+SEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERE
+RERERERGRkZGRk5OTk9PTU1NTU1NTU1NRUJNMQEAAAAEAAAAAAAAAAAEAAAACAAAbMnNr01PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZG
+RkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpK
+SktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5O
+Tk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJC
+QkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZG
+RkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpK
+SktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5O
+Tk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJC
+QkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZG
+RkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpK
+SktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5O
+Tk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJC
+QkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZG
+RkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpK
+SktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5O
+Tk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJC
+QkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZG
+RkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDRUJNMQEAAAAFAAAAAAAAAAAEAAAACAAADT9vlUNCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1N
+TU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFB
+QUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVF
+RUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJ
+SUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1N
+TU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFB
+QUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVF
+RUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJ
+SUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1N
+TU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFB
+QUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVF
+RUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJ
+SUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1N
+TU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFB
+QUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVF
+RUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJ
+SUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1N
+TU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBARUJNMQEAAAAGAAAAAAAAAAAEAAAACAAA
+GZQe3kBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpI
+SEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5M
+TExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJA
+QEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZE
+RERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpI
+SEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5M
+TExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJA
+QEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZE
+RERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpI
+SEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5M
+TExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJA
+QEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZE
+RERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpI
+SEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5M
+TExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJA
+QEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZE
+RERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpI
+SEhMTExMTExMTk5ORUJNMQEAAAAHAAAAAAAAAAAEAAAACAAAgWN3rE5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZG
+RkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJC
+QkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5O
+Tk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpK
+SkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZG
+RkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJC
+QkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5O
+Tk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpK
+SkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZG
+RkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJC
+QkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5O
+Tk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpK
+SkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZG
+RkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJC
+QkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5O
+Tk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpK
+SkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZG
+RkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJRUJNMQEAAAAIAAAAAAAAAAAEAAAACAAAXQdWvUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVF
+RUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJ
+SUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1N
+TU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFB
+QUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVF
+RUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJ
+SUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1N
+TU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFB
+QUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVF
+RUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJ
+SUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1N
+TU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFB
+QUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVF
+RUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJ
+SUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1N
+TU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFB
+QUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVF
+RUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NRUJNMQEAAAAJAAAAAAAAAAAEAAAACAAAFifT3k1PT09PT09P
+T05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0ND
+Q0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dH
+R0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tL
+S0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09P
+T05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0ND
+Q0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dH
+R0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tL
+S0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09P
+T05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0ND
+Q0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dH
+R0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tL
+S0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09P
+T05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0ND
+Q0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dH
+R0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tL
+S0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09P
+T05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0ND
+RUJNMQEAAAAKAAAAAAAAAAAEAAAACAAAKtuRIENCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExM
+TE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhI
+SEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBARERERERE
+REZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBA
+QEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExM
+TE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhI
+SEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBARERERERE
+REZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBA
+QEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExM
+TE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhI
+SEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBARERERERE
+REZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBA
+QEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExM
+TE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhI
+SEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBARERERERE
+REZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBA
+QEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExM
+TE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBARUJNMQEAAAALAAAAAAAAAAAEAAAACAAAY3oAr0BAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09N
+TU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NB
+QUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dF
+RUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJ
+SUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09N
+TU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NB
+QUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dF
+RUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJ
+SUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09N
+TU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NB
+QUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dF
+RUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJ
+SUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09N
+TU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NB
+QUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dF
+RUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJ
+SUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09N
+TU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5ORUJNMQEAAAAMAAAAAAAAAAAEAAAACAAA7eWllU5ORkZGR0dFRUVFRUVFRUVFR0dH
+R0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tL
+S0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09P
+T09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0ND
+Q0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dH
+R0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tL
+S0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09P
+T09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0ND
+Q0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dH
+R0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tL
+S0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09P
+T09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0ND
+Q0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dH
+R0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tL
+S0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09P
+T09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0ND
+Q0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dH
+R0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJRUJNMQEAAAANAAAA
+AAAAAAAEAAAACAAAQFv80UlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERE
+RERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBA
+QEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExM
+TExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhI
+SEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERE
+RERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBA
+QEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExM
+TExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhI
+SEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERE
+RERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBA
+QEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExM
+TExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhI
+SEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERE
+RERERERGRkZGRk5OTk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBA
+QEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExM
+TExMTExOTk5OTkZGRkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhI
+SEhISEhKSkpKSkpKSktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERE
+RERERERGRkZGRk5OTk9PTU1NTU1NTU1NRUJNMQEAAAAOAAAAAAAAAAAEAAAACAAAVnGZdk1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZG
+RkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpK
+SktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5O
+Tk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJC
+QkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZG
+RkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpK
+SktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5O
+Tk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJC
+QkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZG
+RkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpK
+SktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5O
+Tk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJC
+QkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZG
+RkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpK
+SktLSUlJSUlJSUlJSUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5O
+Tk9PTU1NTU1NTU1NTU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJC
+QkNDQUFBQUFBQUFBQUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZG
+RkdHRUVFRUVFRUVFRUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDRUJNMQEAAAAPAAAAAAAAAAAEAAAACAAAN4c7TENCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1N
+TU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFB
+QUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVF
+RUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJ
+SUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1N
+TU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFB
+QUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVF
+RUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJ
+SUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1N
+TU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFB
+QUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVF
+RUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJ
+SUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1N
+TU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBAQEBAQEBCQkJCQkJCQkNDQUFBQUFBQUFB
+QUNDQ0NDQ0NDQkJAQEBERERERERERkZGRkZOTk5PT01NTU1NTU1NTU1PT09PT09PT05OTExMSEhISEhISEpKSkpKSkpKS0tJSUlJSUlJSUlJS0tLS0tLS0tKSkhISExMTExMTExOTk5OTkZGRkdHRUVFRUVFRUVF
+RUdHR0dHR0dHRkZERERAQEBAQEBAQkJCQkJCQkJDQ0FBQUFBQUFBQUFDQ0NDQ0NDQ0JCQEBAREREREREREZGRkZGTk5OT09NTU1NTU1NTU1NT09PT09PT09OTkxMTEhISEhISEhKSkpKSkpKSktLSUlJSUlJSUlJ
+SUtLS0tLS0tLSkpISEhMTExMTExMTk5OTk5GRkZHR0VFRUVFRUVFRUVHR0dHR0dHR0ZGREREQEBAQEBAQEJCQkJCQkJCQ0NBQUFBQUFBQUFBQ0NDQ0NDQ0NCQkBAQERERERERERGRkZGRk5OTk9PTU1NTU1NTU1N
+TU9PT09PT09PTk5MTExISEhISEhISkpKSkpKSkpLS0lJSUlJSUlJSUlLS0tLS0tLS0pKSEhITExMTExMTE5OTk5ORkZGR0dFRUVFRUVFRUVFR0dHR0dHR0dGRkREREBARUJNMQEBAAAQAAAAAAAAAAAAAAAZAAAA
+v5J7JgBAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAE=
+</script>
+<script>
+(() => {
+  'use strict';
+  const Core = LogicCore, $ = (id) => document.getElementById(id), canvas = $('diagram');
+  const COLORS = ['#ff5c4d', '#ff9a1f', '#ffe600', '#b4f03c', '#3ddc6b', '#2ee6c0', '#f4f4f4', '#ff4fd8']; /* as INK.bits in ebm1_console.js */
+  const INK = { paper: '#000', text: '#f4f4f4', muted: '#969696', grid: '#1c1c1c', box: '#161616', edge: '#404040', mark: '#ff4b3e', cursor: '#fff' };
+  const MONO = 'ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace';
+
+  /* The capture on screen and what was found in it. origin: what kind of example it is, empty for a file. names: what each channel is, as far as known without a decoder.
+   * seam: where the chip went on in its second memory. reads: where the decoders read each bit. */
+  const state = {
+    title: '', origin: '', about: '', samples: new Uint8Array(1), frames: [], rate: 40e6, names: [], seam: 0,
+    channels: [], glitches: [], messages: [], reads: [], roles: [], rows: [], cursors: [0, 0],
+  };
+  const view = { from: 0, span: 1 };
+
+  /* ---------- Examples ---------- */
+
+  function paint(samples, ch, from, to, level) {
+    for (let i = Math.round(from); i < Math.round(to); i++) samples[i] = level ? samples[i] | 1 << ch : samples[i] & ~(1 << ch);
+  }
+
+  /* A flash chip on CH0 to CH3 (1 MHz, mode 0) and a sensor on CH4 and CH5 (400 kHz). */
+  function drawBuses() {
+    const s = new Uint8Array(8192).fill(0b111000);
+    const spi = (at, out, back) => {
+      let t = at + 40;
+      for (const [n, v] of out.entries()) {
+        for (let k = 7; k >= 0; k--, t += 40) {
+          paint(s, 1, t, t + 40, v >> k & 1);
+          paint(s, 2, t, t + 40, back[n] >> k & 1);
+          paint(s, 0, t + 20, t + 40, 1);
+        }
+      }
+      paint(s, 3, at, t + 20, 0);
+    };
+    const i2c = (at, parts) => {
+      const wire = { sda: 1, scl: 1 };
+      const hold = (n, change) => { Object.assign(wire, change); paint(s, 4, at, at + n, wire.sda); paint(s, 5, at, at + n, wire.scl); at += n; };
+      const bit = (v) => { hold(25, { scl: 0 }); hold(25, { sda: v }); hold(50, { scl: 1 }); };
+      parts.forEach((bytes, n) => {
+        if (n) bit(1);
+        hold(50, { sda: 0 });
+        for (const [v, ack] of bytes) { for (let k = 7; k >= 0; k--) bit(v >> k & 1); bit(ack ? 0 : 1); }
+      });
+      bit(0);
+      hold(50, { sda: 1 });
+    };
+    spi(400, [0x9f, 0, 0, 0], [0xff, 0xef, 0x40, 0x17]);
+    spi(2300, [0x05, 0], [0xff, 0x00]);
+    spi(4300, [0x03, 0x01, 0x00, 0x00, 0, 0, 0, 0], [0xff, 0xff, 0xff, 0xff, 0xe9, 0x03, 0x02, 0x3f]);
+    i2c(700, [[[0x76 << 1, 1], [0xd0, 1]], [[0x76 << 1 | 1, 1], [0x60, 0]]]);
+    i2c(5700, [[[0x3c << 1, 0]]]);
+    return s;
+  }
+
+  /* Text on CH0, a 100 kHz clock with a stretched pulse on CH1, a 250 kHz clock with a spike on CH2. */
+  function drawSerial() {
+    const s = new Uint8Array(32768).fill(1), bit = 40e6 / 115200, at = 6000;
+    const bits = [...'ESP32'].flatMap((c) => [0, ...Array.from({ length: 8 }, (_, k) => c.charCodeAt(0) >> k & 1), 1]);
+    bits.forEach((v, n) => paint(s, 0, at + n * bit, at + (n + 1) * bit, v));
+    paint(s, 0, at + 22.3 * bit, at + 22.3 * bit + 4, 1);
+    const clock = (ch, t, half, odd) => { for (let n = 0; t < s.length; n++) { const end = t + (n === odd ? 1.6 * half : half); paint(s, ch, t, Math.min(end, s.length), n % 2 === 0); t = end; } };
+    clock(1, 100, 200, 48);
+    clock(2, 104, 80);
+    paint(s, 2, 16383, 16385, !(s[16383] >> 2 & 1));
+    return s;
+  }
+
+  const SYNTHETIC = 'SYNTHETIC SIGNALS, NOT A RECORDING', OFF = { spi: { on: false }, i2c: { on: false }, uart: { on: false } };
+  const EXAMPLES = [
+    {
+      title: '40 MHz burst', origin: 'RECORDED / SYNTHETIC INTERNAL-LOOPBACK MODEL, NOT EXTERNAL PINS',
+      about: 'An ESP32-S3 recorded its own timers. The start time is not checked.',
+      bytes: () => Uint8Array.from(atob($('burst').textContent), (c) => c.charCodeAt(0)),
+      names: ['1 MHz timer', '2 MHz timer', '500 kHz timer', '250 kHz timer', 'fixed low', 'fixed low', 'guard high', 'guard low'],
+      seam: 16384, view: [16054, 16714], cursors: [16338, 16498], buses: OFF,
+    },
+    {
+      title: 'SPI + I2C', origin: SYNTHETIC,
+      about: 'A flash chip gives its ID, its status and the start of an image. A sensor answers at 76, nothing at 3C.',
+      bytes: () => Core.encodeEbm1(drawBuses()), view: [200, 7300], cursors: [3750, 3850],
+      buses: { spi: { on: true, clk: 0, mosi: 1, miso: 2, cs: 3, mode: 0, lsbFirst: 0 }, i2c: { on: true, sda: 4, scl: 5 }, uart: { on: false } },
+    },
+    {
+      title: 'UART + glitches', origin: SYNTHETIC,
+      about: 'The spike on CH0 does not disturb the text. CH1 has one long pulse, CH2 a spike where two frames meet.',
+      bytes: () => Core.encodeEbm1(drawSerial()), names: ['', '100 kHz clock', '250 kHz clock'], view: [0, 32768], cursors: [9700, 10020],
+      buses: { spi: { on: false }, i2c: { on: false }, uart: { on: true, rx: 0, baud: 115200 } },
+    },
+  ];
+
+  /* ---------- Text ---------- */
+
+  const short = (v, digits) => String(Number(v.toFixed(digits))), count = (n) => n.toLocaleString('en-US');
+  const hex = (v) => v.toString(16).toUpperCase().padStart(2, '0');
+  const plural = (n, word) => count(n) + ' ' + word + (n === 1 ? '' : 's');
+
+  function time(samples) {
+    const seconds = samples / state.rate, size = Math.abs(seconds);
+    if (!size) return '0 s';
+    if (size >= 1) return short(seconds, 9) + ' s';
+    if (size >= 1e-3) return short(seconds * 1e3, 7) + ' ms';
+    return size >= 1e-6 ? short(seconds * 1e6, 4) + ' µs' : short(seconds * 1e9, 2) + ' ns';
+  }
+  function frequency(hz) {
+    const [scale, unit] = hz >= 1e6 ? [1e6, 'MHz'] : hz >= 1e3 ? [1e3, 'kHz'] : [1, 'Hz'];
+    return Number((hz / scale).toPrecision(5)) + ' ' + unit;
+  }
+  const character = (v) => (v > 32 && v < 127 ? String.fromCharCode(v) : null);
+
+  /* ---------- Decoders ---------- */
+
+  const BUSES = {
+    spi: { name: 'SPI', decode: (s) => Core.decodeSpi(state.samples, { ...s, lsbFirst: s.lsbFirst === 1 }), lines: { clk: 'CLK', mosi: 'MOSI', miso: 'MISO', cs: 'CS' } },
+    i2c: { name: 'I2C', decode: (s) => Core.decodeI2c(state.samples, s), lines: { sda: 'SDA', scl: 'SCL' } },
+    uart: { name: 'UART', decode: (s) => Core.decodeUart(state.samples, { ...s, rate: state.rate }), lines: { rx: 'RX' } },
+  };
+  const controls = (bus) => [...$(bus).querySelectorAll('[data-key]')];
+  const settings = (bus) => Object.fromEntries(controls(bus).map((e) => [e.dataset.key, e.type === 'checkbox' ? e.checked : e.value === '' ? null : Number(e.value)]));
+  const configure = (buses) => {
+    for (const bus in BUSES) {
+      for (const e of controls(bus)) if (e.dataset.key in buses[bus]) e[e.type === 'checkbox' ? 'checked' : 'value'] = buses[bus][e.dataset.key];
+    }
+  };
+
+  /* What the decoders found, as boxes for the diagram, in the colour of the channel unless they have a tone.
+   * texts: from long to short, the first that fits is drawn. */
+  const byteBox = ({ start, end }, value) => ({ start, end, texts: ['0x' + hex(value), hex(value)] });
+  const BOXES = {
+    spi: (messages, s) => ['mosi', 'miso'].filter((line) => s[line] !== null).map((line) => ({
+      name: 'SPI ' + line.toUpperCase(), channel: s[line], boxes: messages.flatMap((m) => m.bytes.map((b) => byteBox(b, b[line]))),
+    })),
+    i2c: (messages, s) => [{
+      name: 'I2C', channel: s.sda,
+      boxes: messages.flatMap((m) => [
+        { start: m.start, end: m.bytes.length ? m.bytes[0].start : m.end, texts: m.repeated ? ['REP-START', 'Sr'] : ['START', 'S'], tone: 'plain' },
+        ...m.bytes.flatMap((b, n) => [
+          n ? byteBox(b, b.value) : { start: b.start, end: b.end, texts: ['0x' + hex(m.address) + (m.read ? ' read' : ' write'), hex(m.address) + (m.read ? ' R' : ' W')] },
+          { start: b.ackStart, end: b.ackEnd, texts: b.ack ? ['ACK', 'A'] : ['NACK', 'N'], tone: b.ack ? 'plain' : 'bad' },
+        ]),
+        ...(m.ended === 'STOP' ? [{ start: m.bytes.length ? m.bytes.at(-1).ackEnd : m.start, end: m.end, texts: ['STOP', 'P'], tone: 'plain' }] : []),
+      ]),
+    }],
+    uart: (messages, s) => [{
+      name: 'UART', channel: s.rx,
+      boxes: messages.flatMap((m) => m.bytes.map((b) => {
+        const { start, end, value, error, sure } = b, c = character(value);
+        if (error) return { start, end, texts: [error + ' 0x' + hex(value), error, '!'], tone: 'bad' };
+        return { ...byteBox(b, value), ...(c && { texts: [c + '  0x' + hex(value), c] }), ...(!sure && { tone: 'plain' }) };
+      })),
+    }],
+  };
+
+  /* The same as text for the table: [text, class] pairs. */
+  const listed = (values) => values.slice(0, 32).map(hex).join(' ') + (values.length > 32 ? ' … ' + count(values.length) + ' bytes' : '');
+  const rest = (m) => [...(m.extraBits ? [['+ ' + plural(m.extraBits, 'bit'), 'bad']] : []), ...(m.complete ? [] : [['not all of it was captured', 'dim']])];
+  const WORDS = {
+    spi: (m) => [
+      ...(m.bytes.length ? ['mosi', 'miso'].filter((line) => m.bytes[0][line] !== null).flatMap((line) => [[line.toUpperCase(), 'dim'], [listed(m.bytes.map((b) => b[line]))]]) : [['no byte', 'dim']]),
+      ...rest(m),
+    ],
+    i2c: (m) => [
+      [m.repeated ? 'REP-START' : 'START', 'dim'],
+      ...m.bytes.slice(0, 32).flatMap((b, n) => [[n ? hex(b.value) : hex(m.address) + (m.read ? ' read' : ' write')], b.ack ? ['ACK', 'dim'] : ['NACK', 'bad']]),
+      ...(m.bytes.length > 32 ? [['… ' + count(m.bytes.length) + ' bytes']] : []), ...(m.ended === 'STOP' ? [['STOP', 'dim']] : []), ...rest(m),
+    ],
+    uart: (m) => [
+      ['"' + m.bytes.map((b) => character(b.value) || (b.value === 32 ? ' ' : '·')).join('') + '"'], [listed(m.bytes.map((b) => b.value)), 'dim'],
+      ...m.bytes.filter((b) => b.error).slice(0, 4).map((b) => [b.error + ' error in ' + hex(b.value), 'bad']),
+      ...(m.bytes.some((b) => !b.sure) ? [['start bit not certain', 'dim']] : []), ...rest(m),
+    ],
+  };
+
+  /* ---------- Capture ---------- */
+
+  /* Show a burst. It is decoded first, so a bad file changes nothing. */
+  function show(bytes, source) {
+    const { title, origin = '', about, names = [], seam = 0, buses, view: seen, cursors } = source;
+    Object.assign(state, Core.decodeEbm1(bytes), { title, origin, about, names, seam, rate: 40e6 });
+    $('problem').hidden = true;
+    configure(buses);
+    $('rate-field').hidden = EXAMPLES.includes(source);
+    $('rate').value = state.rate;
+    [...$('examples').children].forEach((b, n) => b.setAttribute('aria-pressed', EXAMPLES[n] === source));
+    $('origin').textContent = origin || title;
+    $('origin').className = EXAMPLES.includes(source) ? '' : 'file';
+    const check = Core.checkEdma40(state.samples, state);
+    state.channels = check ? check.channels : Core.measure(state.samples, state);
+    state.glitches = groupGlitches(state.channels.flatMap((c) => c.glitches));
+    describe(check);
+    const n = state.samples.length, [from, to] = seen || [0, n];
+    state.cursors = cursors || [Math.round(n / 4), Math.round(n / 2)];
+    analyze();
+    $('kind').value = state.glitches.length ? 'glitch' : state.messages.length ? 'message' : '0 1';
+    offerJump();
+    look(from, to - from);
+  }
+
+  /* A spike splits the pulse it hits, and lost samples shorten many pulses in a row. So pulses that touch are one
+   * event. Up to three are a spike and what is left of its pulse: then the event is the spike itself. */
+  function groupGlitches(pulses) {
+    const rows = [];
+    for (const g of pulses) {
+      const last = rows.at(-1), end = g.start + g.width;
+      if (last && last.channel === g.channel && last.end === g.start) {
+        Object.assign(last, { end, pulses: last.pulses + 1, boundary: last.boundary ?? g.boundary });
+        if (Math.abs(g.width - g.usual) > Math.abs(last.worst.width - last.worst.usual)) last.worst = g;
+      } else rows.push({ channel: g.channel, start: g.start, end, pulses: 1, worst: g, boundary: g.boundary });
+    }
+    return rows.map((r) => (r.pulses > 3 ? r : { ...r, start: r.worst.start, end: r.worst.start + r.worst.width })).sort((a, b) => a.start - b.start);
+  }
+
+  /* check: how a burst of the firmware's test signal did, or null for any other capture. */
+  function describe(check) {
+    const n = state.samples.length, chips = [];
+    const chip = (good, text, title) => chips.push(Object.assign(document.createElement('span'), { className: good ? 'good' : 'bad', textContent: text, title }));
+    if (check) {
+      const pulses = check.channels.slice(0, 4).reduce((s, c) => s + c.pulses, 0), { widths } = Core.EDMA40;
+      chip(!check.guardBad, 'guard bits ' + count(n - check.guardBad) + ' / ' + count(n), 'Samples with CH6 high and CH7 low');
+      chip(!check.wrong, 'exact pulses ' + count(pulses - check.wrong) + ' / ' + count(pulses), 'Pulses on CH0 to CH3 that last ' + widths.join(', ') + ' samples');
+      if (check.seam) chip(check.seam.every((w, ch) => w === widths[ch]), 'SRAM → PSRAM ' + check.seam.join(' '), 'Samples in the pulses on CH0 to CH3 across the change of memory');
+    }
+    $('check').replaceChildren(...chips);
+    $('about').textContent = state.about;
+    $('facts').textContent = plural(state.frames.length, 'frame') + ', CRC-32C right · ' + count(n) + ' × ' + time(1) + ' = ' + time(n);
+  }
+
+  /* Run the decoders again and rebuild the rows of the diagram and the tables. */
+  function analyze() {
+    const roles = COLORS.map(() => []), decoded = COLORS.map(() => []);
+    state.messages = [];
+    state.reads = [];
+    for (const bus in BUSES) {
+      const s = settings(bus), { decode, lines } = BUSES[bus];
+      $(bus).querySelector('p')?.remove();
+      if (!s.on) continue;
+      try {
+        const found = decode(s), used = Object.keys(lines).filter((l) => s[l] !== null);
+        state.messages.push(...found.map((m) => ({ ...m, bus })));
+        for (const l of used) roles[s[l]].push(lines[l]);
+        decoded[Math.max(...used.map((l) => s[l]))].push(...BOXES[bus](found, s));
+        const read = bus === 'spi' ? [s.mosi, s.miso].filter((ch) => ch !== null) : [bus === 'i2c' ? s.sda : s.rx];
+        for (const channel of read) state.reads.push({ channel, bytes: found.flatMap((m) => m.bytes) });
+      } catch (e) {
+        if (!(e instanceof Core.LogicError)) throw e;
+        $(bus).append(Object.assign(document.createElement('p'), { textContent: e.message + '.' }));
+      }
+    }
+    state.messages.sort((a, b) => a.start - b.start);
+    state.roles = roles.map((r, ch) => r.join(' ') || state.names[ch] || '');
+    const n = state.samples.length;
+    state.rows = [
+      { name: 'EBM1', height: 19, boxes: state.frames.map((f, i) => ({ start: f.start, end: f.start + f.length, texts: ['frame ' + i, String(i)], tone: 'quiet' })) },
+      ...(state.seam ? [{ name: 'Memory', height: 19, boxes: [{ start: 0, end: state.seam, texts: ['internal SRAM', 'SRAM'], tone: 'plain' }, { start: state.seam, end: n, texts: ['external PSRAM', 'PSRAM'], tone: 'plain' }] }] : []),
+      ...decoded.flatMap((rows, channel) => [{ channel, trace: true, share: state.channels[channel].edges.length ? 1 : 0.5 }, ...rows.map((r) => ({ ...r, height: 24 }))]),
+    ];
+    fillTables();
+    offerJump();
+    redraw();
+  }
+
+  /* ---------- Tables ---------- */
+
+  const MOST = 500;
+  const cell = (parts, className = '') => {
+    const td = document.createElement('td');
+    td.className = className;
+    for (const [text, tone] of parts) td.append(Object.assign(document.createElement('span'), { textContent: text, className: tone || '' }), ' ');
+    return td;
+  };
+  /* A row that leads to an event in the diagram. */
+  function jumpRow({ start, end }, ...cells) {
+    const tr = document.createElement('tr'), td = document.createElement('td');
+    td.append(Object.assign(document.createElement('button'), { textContent: time(start) }));
+    td.className = 'number';
+    tr.append(td, ...cells);
+    tr.dataset.start = start;
+    tr.onclick = () => go({ start, end });
+    return tr;
+  }
+  function fill(id, rows, total, empty) {
+    const body = $(id).querySelector('tbody'), note = (text) => { const tr = document.createElement('tr'), td = cell([[text, 'dim']]); td.colSpan = 5; tr.append(td); return tr; };
+    body.replaceChildren(...rows, ...(total > rows.length ? [note('… and ' + count(total - rows.length) + ' more')] : []), ...(total ? [] : [note(empty)]));
+  }
+  const channelCell = (ch, text = '') => { const td = cell([['CH' + ch], ...(text ? [[text, 'dim']] : [])], 'fixed'); td.firstChild.style.color = COLORS[ch]; return td; };
+
+  function fillTables() {
+    const { messages, glitches, channels, roles } = state;
+    const decoding = Object.keys(BUSES).some((bus) => settings(bus).on);
+    fill('messages', messages.slice(0, MOST).map((m) => jumpRow(m, cell([[BUSES[m.bus].name]], 'fixed'), cell(WORDS[m.bus](m)))),
+      messages.length, decoding ? 'Nothing on these channels' : 'No decoder is on');
+    fill('glitches', glitches.slice(0, MOST).map((g) => jumpRow(g, channelCell(g.channel), cell([
+      [g.pulses > 3 ? count(g.pulses) + ' pulses' : time(g.worst.width), 'bad'],
+      ...(g.pulses > 3 ? [['worst ' + time(g.worst.width), 'dim']] : []), ...(g.boundary === null ? [] : [['frame edge', 'dim']]),
+    ], 'number'), cell([[time(g.worst.usual), 'dim']], 'number'))), glitches.length, 'None');
+    $('channels').querySelector('tbody').replaceChildren(...channels.map((c, ch) => {
+      const tr = document.createElement('tr'), none = c.edges.length ? 'no complete pulse' : 'always ' + (c.first ? 'high' : 'low');
+      const widths = c.pulses ? [c.min, c.median, c.max].map((w) => cell([[time(w)]], 'number')) : [Object.assign(cell([[none, 'dim']], 'number'), { colSpan: 3 })];
+      tr.append(channelCell(ch, roles[ch]), cell([[count(c.edges.length)]], 'number'), ...widths);
+      return tr;
+    }));
+  }
+
+  /* ---------- Diagram ---------- */
+
+  const plot = { x: 0, w: 1, ratio: 1 }, RULER = 24;
+  const xOf = (sample) => plot.x + (sample - view.from) / view.span * plot.w;
+  const sampleAt = (x) => view.from + (x - plot.x) / plot.w * view.span;
+
+  function look(from, span) {
+    const n = state.samples.length;
+    view.span = Math.min(n, Math.max(16, span));
+    view.from = Math.min(n - view.span, Math.max(0, from));
+    redraw();
+  }
+  /* The sample at x stays where it is. */
+  function zoom(factor, x = plot.x + plot.w / 2) {
+    const span = Math.min(state.samples.length, Math.max(16, view.span * factor));
+    look(sampleAt(x) - (x - plot.x) / plot.w * span, span);
+  }
+
+  /* The cursors go to both ends of the event, so Δt is its length. An edge keeps the zoom if its pulse can be seen. */
+  function go({ start, end }, keepZoom = false) {
+    const length = end - start, fit = Math.max(200, 1.7 * length), span = keepZoom ? Math.min(200 * length, Math.max(fit, view.span)) : fit;
+    state.cursors = [start, end];
+    look((start + end - span) / 2, span);
+  }
+
+  /* What the jump buttons go through: glitches, messages, or the pulses of a channel that begin with this edge. */
+  function events() {
+    const kind = $('kind').value, [channel, level] = kind.split(' ').map(Number);
+    if (kind === 'glitch') return state.glitches;
+    if (kind === 'message') return state.messages;
+    const { first, edges } = state.channels[channel], out = [];
+    for (let k = first === level ? 1 : 0; k < edges.length; k += 2) out.push({ start: edges[k], end: edges[k + 1] ?? state.samples.length });
+    return out;
+  }
+  function offerJump() { $('previous').disabled = $('next').disabled = !events().length; }
+
+  /* From t1 to the next event, or the one before. After the last comes the first. */
+  function jump(forward) {
+    const all = events(), [t1] = state.cursors;
+    const to = forward ? all.find((e) => e.start > t1) || all[0] : all.findLast((e) => e.start < t1) || all.at(-1);
+    if (to) go(to, /\d/.test($('kind').value));
+  }
+
+  let queued = 0;
+  function redraw() { queued = queued || requestAnimationFrame(() => { queued = 0; draw(); }); }
+
+  /* How many of the ascending positions are below s. */
+  function below(edges, s, low = 0) {
+    let high = edges.length;
+    while (low < high) { const mid = (low + high) >> 1; if (edges[mid] < s) low = mid + 1; else high = mid; }
+    return low;
+  }
+
+  function draw() {
+    const width = canvas.clientWidth, height = canvas.clientHeight, ratio = plot.ratio = devicePixelRatio || 1;
+    if (!width) return;
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
+    plot.x = width < 720 ? 76 : 136;
+    plot.w = width - plot.x - 12;
+    const g = canvas.getContext('2d', { alpha: false }), px = (v) => Math.round(v * ratio), left = px(plot.x), right = px(plot.x + plot.w);
+    const font = (size, weight = '') => { g.font = weight + ' ' + size * ratio + 'px ' + MONO; };
+    const clip = (work) => { g.save(); g.beginPath(); g.rect(left, 0, right - left, canvas.height); g.clip(); work(); g.restore(); };
+    g.fillStyle = INK.paper;
+    g.fillRect(0, 0, canvas.width, canvas.height);
+    g.textBaseline = 'middle';
+
+    /* Rows with a trace share what the others leave. */
+    const fixed = state.rows.reduce((s, r) => s + (r.height || 0), RULER + 4), shares = state.rows.reduce((s, r) => s + (r.share || 0), 0);
+    const unit = Math.min(84, (height - fixed) / shares);
+    let y = RULER;
+    for (const r of state.rows) { r.y = y; r.h = r.height || r.share * unit; y += r.h; }
+    const bottom = px(y);
+
+    /* The cursors have their names in the time scale, on the outer sides. */
+    const flag = px(22), lines = state.cursors.map((c) => px(xOf(c))), flags = lines.map((x, n) => ((n === 0) === (lines[0] <= lines[1]) ? x - flag : x));
+
+    const least = view.span / plot.w * (width < 720 ? 84 : 118) / state.rate, power = 10 ** Math.floor(Math.log10(least));
+    const step = [1, 2, 5, 10].find((m) => m * power >= least * 0.999999) * power * state.rate;
+    font(11);
+    g.textAlign = 'center';
+    for (let k = Math.ceil(view.from / step - 1e-9); k * step <= view.from + view.span; k++) {
+      const x = px(xOf(k * step));
+      g.fillStyle = INK.grid;
+      g.fillRect(x, px(RULER), 1, bottom - px(RULER));
+      g.fillStyle = INK.muted;
+      const label = time(k * step), half = g.measureText(label).width / 2;
+      if (x + half <= canvas.width && flags.every((f) => x + half < f || x - half > f + flag)) g.fillText(label, x, px(RULER / 2));
+    }
+
+    clip(() => {
+      for (const r of state.rows) if (r.trace) drawTrace(g, r, left, right); else drawBoxes(g, r, left, right);
+      for (const { channel, bytes } of state.reads) drawReads(g, state.rows.find((r) => r.trace && r.channel === channel), bytes);
+    });
+
+    /* Names. */
+    g.textAlign = 'left';
+    for (const r of state.rows) {
+      const middle = px(r.y + r.h / 2), name = r.trace ? 'CH' + r.channel : r.name, role = r.trace ? state.roles[r.channel] : '';
+      font(12, r.trace ? '600' : '');
+      g.fillStyle = r.channel === undefined ? INK.muted : COLORS[r.channel];
+      g.fillText(name, px(11), middle);
+      font(11);
+      g.fillStyle = INK.muted;
+      if (width >= 720 || role.length < 5) g.fillText(role, px(width < 720 ? 42 : 44), middle);
+    }
+
+    clip(() => {
+      if (state.seam) {
+        g.fillStyle = INK.muted;
+        for (let v = px(RULER); v < bottom; v += 6 * ratio) g.fillRect(px(xOf(state.seam)), v, Math.max(1, Math.round(ratio)), 3 * ratio);
+      }
+      g.fillStyle = 'rgba(255, 255, 255, .07)';
+      g.fillRect(Math.min(...lines), px(RULER), Math.abs(lines[1] - lines[0]), bottom - px(RULER));
+      font(11, '600');
+      lines.forEach((x, n) => {
+        g.fillStyle = INK.cursor;
+        g.fillRect(x, 0, Math.max(1, Math.round(ratio)), bottom);
+        g.beginPath();
+        g.roundRect(flags[n], px(1), flag, px(16), px(4));
+        g.fill();
+        g.fillStyle = INK.paper;
+        g.fillText('t' + (n + 1), flags[n] + px(4), px(9.5));
+      });
+    });
+
+    const [t1, t2] = state.cursors, width12 = Math.abs(t2 - t1);
+    $('t1').textContent = time(t1);
+    $('t2').textContent = time(t2);
+    $('dt').textContent = time(t2 - t1);
+    $('f').textContent = width12 ? frequency(state.rate / width12) : '-';
+    canvas.setAttribute('aria-label', state.title + ', eight channels from ' + time(Math.round(view.from)) + ' to ' + time(Math.round(view.from + view.span)) + '. The tables below have what was found.');
+  }
+
+  /* A trace in whole device pixels. Edges closer than the line is wide make a dimmer band. */
+  function drawTrace(g, row, left, right) {
+    const { first, edges, glitches } = state.channels[row.channel], { ratio } = plot, columns = right - left;
+    const line = Math.max(1, Math.round(1.5 * ratio)), high = Math.round((row.y + row.h * 0.2) * ratio), low = Math.round((row.y + row.h * 0.8) * ratio) - line;
+    let k = below(edges, view.from), level = first ^ (k & 1), since = 0;
+    g.fillStyle = COLORS[row.channel];
+    const flat = (to) => {
+      g.globalAlpha = to - since > line ? 1 : 0.55;
+      g.fillRect(left + since, level ? high : low, to - since, line);
+      if (!level) return;
+      g.globalAlpha = 0.16;
+      g.fillRect(left + since, high + line, to - since, low - high);
+    };
+    for (let c = 0; c < columns; c++) {
+      const next = below(edges, view.from + (c + 1) / columns * view.span, k);
+      if (next === k) continue;
+      flat(c);
+      const crowded = next - k > 1 || (since && c - since <= line);
+      g.globalAlpha = crowded ? 0.55 : 1;
+      g.fillRect(left + c, high, crowded ? 1 : line, low - high + line);
+      level ^= (next - k) & 1;
+      k = next;
+      since = c;
+    }
+    flat(columns);
+    g.fillStyle = INK.mark;
+    for (const { start, width } of glitches) {
+      if (start + width < view.from || start > view.from + view.span) continue;
+      const x = Math.round(xOf(start) * ratio), w = Math.max(3 * ratio, Math.round(xOf(start + width) * ratio) - x);
+      g.globalAlpha = 0.4;
+      g.fillRect(x, high, w, low - high + line);
+      g.globalAlpha = 1;
+      g.fillRect(x, Math.round((row.y + 1) * ratio), w, 3 * ratio);
+    }
+    g.globalAlpha = 1;
+  }
+
+  function drawBoxes(g, row, left, right) {
+    const { ratio } = plot, top = Math.round((row.y + 1) * ratio), height = Math.round((row.h - 4) * ratio), one = Math.max(1, Math.round(ratio));
+    g.font = '600 ' + 11 * ratio + 'px ' + MONO;
+    g.textAlign = 'center';
+    g.lineWidth = one;
+    g.strokeStyle = INK.edge;
+    const letter = g.measureText('0').width;
+    let last = -1;
+    for (const b of row.boxes) {
+      if (b.end < view.from || b.start > view.from + view.span) continue;
+      const a = Math.max(left - 9, Math.round(xOf(b.start) * ratio)), z = Math.min(right + 9, Math.round(xOf(b.end) * ratio)), w = Math.max(1, z - a - one);
+      if (a === last && w === 1) continue;
+      last = a;
+      const plain = b.tone === 'plain' || b.tone === 'quiet', round = Math.min(5 * ratio, w / 2);
+      g.fillStyle = plain ? INK.box : b.tone === 'bad' ? INK.mark : COLORS[row.channel];
+      g.beginPath();
+      g.roundRect(a, top, w, height, round);
+      g.fill();
+      if (plain && w > 3 * ratio) { g.beginPath(); g.roundRect(a + one / 2, top + one / 2, w - one, height - one, round); g.stroke(); }
+      /* In the middle of the part on screen, so that a long box keeps its text. */
+      const seenFrom = Math.max(a, left), seen = Math.min(a + w, right) - seenFrom, text = b.texts.find((t) => t.length * letter + 5 * ratio <= seen);
+      if (!text) continue;
+      g.fillStyle = b.tone === 'quiet' ? INK.muted : plain ? INK.text : INK.paper;
+      g.fillText(text, seenFrom + seen / 2, top + height / 2 + ratio);
+    }
+  }
+
+  /* Where each bit was read, once there is room for a dot. */
+  function drawReads(g, row, bytes) {
+    const { ratio } = plot, size = Math.round(4 * ratio);
+    for (const b of bytes) {
+      if (b.end < view.from || b.start > view.from + view.span || (b.at[1] - b.at[0]) / view.span * plot.w < 9) continue;
+      for (const s of b.at) {
+        const level = state.samples[s] >> row.channel & 1;
+        g.fillStyle = INK.cursor;
+        g.fillRect(Math.round(xOf(s) * ratio - size / 2), Math.round((row.y + row.h * (level ? 0.2 : 0.8)) * ratio - size / 2), size, size);
+      }
+    }
+  }
+
+  /* ---------- Pointer and keys ---------- */
+
+  const rowAt = (y) => state.rows.find((r) => y >= r.y && y < r.y + r.h);
+
+  /* The nearest edge of the channel under the pointer, if one is close, otherwise the nearest sample. */
+  function place(x, y) {
+    const s = sampleAt(x), row = rowAt(y), edges = row && row.trace ? state.channels[row.channel].edges : [], k = below(edges, s);
+    const near = [edges[k - 1], edges[k]].filter((e) => e !== undefined && Math.abs(xOf(e) - x) <= 8).sort((a, b) => Math.abs(a - s) - Math.abs(b - s));
+    return near.length ? near[0] : Math.min(state.samples.length, Math.max(0, Math.round(s)));
+  }
+
+  const HINT = 'Wheel zooms, drag moves. Click: t1, Shift + click: t2.';
+  function hover(x, y) {
+    const row = rowAt(y), s = Math.floor(sampleAt(x));
+    if (!row || !row.trace || x < plot.x || s >= state.samples.length) { $('under').textContent = HINT; return; }
+    const { edges } = state.channels[row.channel], k = below(edges, s + 1), level = state.samples[s] >> row.channel & 1 ? ' high' : ' low';
+    const width = edges[k] - edges[k - 1];
+    $('under').textContent = 'CH' + row.channel + level + (k > 0 && k < edges.length ? ' for ' + time(width) + ', ' + plural(width, 'sample') : edges.length ? ', cut off by the end of the capture' : ' all the time');
+  }
+
+  const pointers = new Map();
+  let drag = null, pointer = null;
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.button) return;
+    canvas.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, e.offsetX);
+    if (pointers.size === 2) { drag = { pinch: [...pointers].map(([id, x]) => [id, sampleAt(x)]) }; return; }
+    const reach = e.pointerType === 'touch' ? 18 : 6, far = state.cursors.map((s) => Math.abs(xOf(s) - e.offsetX)), nearest = far[1] < far[0] ? 1 : 0;
+    drag = { x: e.offsetX, from: view.from, cursor: far[nearest] <= reach ? nearest : -1, moved: false };
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    pointer = [e.offsetX, e.offsetY];
+    if (!drag) {
+      hover(...pointer);
+      canvas.style.cursor = state.cursors.some((s) => Math.abs(xOf(s) - e.offsetX) <= 6) ? 'ew-resize' : '';
+      return;
+    }
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, e.offsetX);
+    if (drag.pinch) {
+      const [[p, a], [q, b]] = drag.pinch, x = pointers.get(p), span = (b - a) / (pointers.get(q) - x) * plot.w;
+      if (span > 0) look(a - (x - plot.x) / plot.w * span, span);
+      return;
+    }
+    if (Math.abs(e.offsetX - drag.x) > 3) drag.moved = true;
+    if (!drag.moved) return;
+    if (drag.cursor >= 0) { state.cursors[drag.cursor] = place(...pointer); redraw(); } else look(drag.from - (e.offsetX - drag.x) / plot.w * view.span, view.span);
+  });
+  const release = (e) => {
+    pointers.delete(e.pointerId);
+    if (e.type === 'pointerup' && drag && !drag.pinch && !drag.moved && drag.cursor < 0 && e.offsetX >= plot.x) { state.cursors[e.shiftKey ? 1 : 0] = place(e.offsetX, e.offsetY); redraw(); }
+    if (!pointers.size) drag = null;
+  };
+  canvas.addEventListener('pointerup', release);
+  canvas.addEventListener('pointercancel', release);
+  canvas.addEventListener('pointerleave', () => { pointer = null; $('under').textContent = HINT; });
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const lines = e.deltaMode === 1 ? 16 : 1, sideways = e.shiftKey ? e.deltaX || e.deltaY : e.deltaX;
+    if (Math.abs(sideways) > Math.abs(e.deltaY) || e.shiftKey) look(view.from + sideways * lines / plot.w * view.span, view.span);
+    else zoom(Math.exp(e.deltaY * lines * (e.ctrlKey ? 0.01 : 0.002)), Math.max(plot.x, e.offsetX)); /* a pinch on a touchpad arrives with ctrlKey */
+  }, { passive: false });
+  document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input, select')) return;
+    const part = view.span * (e.shiftKey ? 0.5 : 0.1), spot = pointer || [plot.x + plot.w / 2, 0];
+    const keys = {
+      ArrowLeft: () => look(view.from - part, view.span), ArrowRight: () => look(view.from + part, view.span),
+      '+': () => zoom(0.6), '=': () => zoom(0.6), '-': () => zoom(1 / 0.6), 0: () => look(0, state.samples.length),
+      1: () => { state.cursors[0] = place(...spot); redraw(); }, 2: () => { state.cursors[1] = place(...spot); redraw(); },
+      n: () => jump(true), p: () => jump(false),
+    };
+    if (keys[e.key]) { e.preventDefault(); keys[e.key](); }
+  });
+  new ResizeObserver(redraw).observe(canvas);
+
+  /* ---------- Files ---------- */
+
+  function refuse(text) { $('problem').textContent = text; $('problem').hidden = false; }
+
+  async function openFile(file) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    try {
+      show(bytes, { title: file.name, about: 'The sample rate is not in the file.', buses: OFF });
+    } catch (e) {
+      if (!(e instanceof Core.LogicError)) throw e;
+      refuse(file.name + ' was not opened: ' + e.message + '.');
+    }
+  }
+
+  function exportVcd() {
+    const used = state.roles.map((role, ch) => role && 'CH' + ch + ' ' + role).filter(Boolean).join(', ');
+    const comment = [state.title, state.origin, state.rate + ' samples per second', used].filter(Boolean).join('. ');
+    const href = URL.createObjectURL(new Blob([Core.toVcd(state.samples, { rate: state.rate, date: new Date().toISOString(), comment })]));
+    Object.assign(document.createElement('a'), { href, download: state.title.replace(/\.\w+$/, '').replace(/[^\w.-]+/g, '-').toLowerCase() + '.vcd' }).click();
+    setTimeout(() => URL.revokeObjectURL(href), 60000);
+  }
+
+  /* ---------- Start ---------- */
+
+  for (const select of document.querySelectorAll('[data-pin]')) {
+    select.append(...(select.dataset.pin === 'optional' ? [new Option('none', '')] : []), ...COLORS.map((_, ch) => new Option('CH' + ch, ch)));
+  }
+  configure({ spi: { clk: 0, mosi: 1, miso: 2, cs: 3 }, i2c: { sda: 4, scl: 5 }, uart: { rx: 0, baud: 115200 } });
+  const start = (example) => show(example.bytes(), example);
+  $('examples').append(...EXAMPLES.map((e) => Object.assign(document.createElement('button'), { textContent: e.title, onclick: () => start(e) })));
+  $('kind').append(new Option('Glitch', 'glitch'), new Option('Message', 'message'), ...COLORS.flatMap((_, ch) => [new Option('CH' + ch + ' ↑', ch + ' 1'), new Option('CH' + ch + ' ↓', ch + ' 0')]));
+  $('kind').onchange = offerJump;
+  $('previous').onclick = () => jump(false);
+  $('next').onclick = () => jump(true);
+  $('under').textContent = HINT;
+  $('panels').addEventListener('change', analyze);
+  $('rate').addEventListener('change', () => {
+    const rate = Number($('rate').value);
+    if (!Number.isInteger(rate) || rate < 1 || rate > 1e12) { refuse('The sample rate has to be a whole number of samples per second.'); $('rate').value = state.rate; return; }
+    state.rate = rate;
+    $('problem').hidden = true;
+    describe(Core.checkEdma40(state.samples, state));
+    analyze();
+  });
+  $('file').addEventListener('change', async (e) => { const [file] = e.target.files; e.target.value = ''; if (file) await openFile(file); });
+  document.addEventListener('dragover', (e) => e.preventDefault());
+  document.addEventListener('drop', (e) => { e.preventDefault(); if (e.dataTransfer.files.length) openFile(e.dataTransfer.files[0]); });
+  $('export').onclick = exportVcd;
+  $('zoom-in').onclick = () => zoom(0.6);
+  $('zoom-out').onclick = () => zoom(1 / 0.6);
+  $('fit').onclick = () => look(0, state.samples.length);
+  globalThis.logicApp = { state, view, look, xOf };
+  start(EXAMPLES[1]);
+})();
+</script>
+</body>
+</html>

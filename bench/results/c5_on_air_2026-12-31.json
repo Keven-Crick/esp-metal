@@ -1,0 +1,2245 @@
+{
+ "date": "2026-12-31",
+ "board": "Seeed XIAO ESP32-C5, with the antenna that came with it",
+ "ran_from": "RAM",
+ "flash_written": false,
+ "tx_touched": 0,
+ "evaluated_with": "our own scripts on a PC, which are not part of this repository",
+ "session": {
+  "image": "a program that records short bursts of wide signals, not part of this repository",
+  "image_sha256": "b9cffb2a1285841651ada0b9f1c9be7885c09b4a7b65f2ed5ea469eceb4d10e4",
+  "started": "2026-12-31T23:16:11Z",
+  "cells": [
+   {
+    "tag": "ref1",
+    "pll_mhz": 2120.0,
+    "seconds": 6,
+    "amplifier": "on",
+    "cells": [
+     {
+      "cell": "LTE 1",
+      "rf_mhz": 2120.0,
+      "ppm": 7.891,
+      "ppm_by_time": 7.921,
+      "pss": 899.4,
+      "sss": 10.5,
+      "sss_next": 5.5,
+      "pilots": 2009.3,
+      "pilots_next": 49.6,
+      "snr_db": -8.6,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     }
+    ]
+   },
+   {
+    "tag": "lte2120_pll_up",
+    "pll_mhz": 2120.1,
+    "seconds": 2,
+    "amplifier": "on",
+    "highest": 221.6,
+    "usual": 19.9,
+    "cells": [
+     {
+      "cell": "LTE 1",
+      "rf_mhz": 2120.0,
+      "ppm": 7.817,
+      "ppm_by_time": 7.798,
+      "pss": 411.0,
+      "sss": 7.9,
+      "sss_next": 4.3,
+      "pilots": 1097.7,
+      "pilots_next": 27.3,
+      "snr_db": -9.3,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     },
+     {
+      "cell": "LTE 2",
+      "rf_mhz": 2120.0,
+      "ppm": 7.817,
+      "ppm_by_time": 7.97,
+      "pss": 59.0,
+      "sss": 4.2,
+      "sss_next": 2.9,
+      "pilots": 235.9,
+      "pilots_next": 12.8,
+      "snr_db": -14.7,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.998
+     }
+    ]
+   },
+   {
+    "tag": "lte2120_off",
+    "pll_mhz": 2120.1,
+    "seconds": 2,
+    "amplifier": "off",
+    "highest": 8.4,
+    "usual": 7.0,
+    "cells": []
+   },
+   {
+    "tag": "lte2130_pll_up",
+    "pll_mhz": 2130.1,
+    "seconds": 2,
+    "amplifier": "on",
+    "highest": 51.5,
+    "usual": 14.8,
+    "cells": [
+     {
+      "cell": "LTE 3",
+      "rf_mhz": 2130.0,
+      "ppm": 7.763,
+      "ppm_by_time": 7.752,
+      "pss": 148.7,
+      "sss": 7.4,
+      "sss_next": 3.3,
+      "pilots": 425.4,
+      "pilots_next": 10.3,
+      "snr_db": -11.8,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     },
+     {
+      "cell": "LTE 4",
+      "rf_mhz": 2130.0,
+      "ppm": 7.763,
+      "ppm_by_time": 7.794,
+      "pss": 92.0,
+      "sss": 7.8,
+      "sss_next": 2.9,
+      "pilots": 157.2,
+      "pilots_next": 10.9,
+      "snr_db": -14.5,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     }
+    ]
+   },
+   {
+    "tag": "lte2130_off",
+    "pll_mhz": 2130.1,
+    "seconds": 2,
+    "amplifier": "off",
+    "highest": 8.3,
+    "usual": 7.4,
+    "cells": []
+   },
+   {
+    "tag": "lte2135_pll_up",
+    "pll_mhz": 2135.1,
+    "seconds": 2,
+    "amplifier": "on",
+    "highest": 86.6,
+    "usual": 18.5,
+    "cells": [
+     {
+      "cell": "LTE 1",
+      "rf_mhz": 2135.0,
+      "ppm": 7.72,
+      "ppm_by_time": 7.749,
+      "pss": 247.5,
+      "sss": 7.3,
+      "sss_next": 3.8,
+      "pilots": 685.1,
+      "pilots_next": 49.0,
+      "snr_db": -11.0,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     },
+     {
+      "cell": "LTE 2",
+      "rf_mhz": 2135.0,
+      "ppm": 7.72,
+      "ppm_by_time": 7.705,
+      "pss": 149.8,
+      "sss": 6.5,
+      "sss_next": 4.5,
+      "pilots": 536.5,
+      "pilots_next": 20.2,
+      "snr_db": -11.4,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     }
+    ]
+   },
+   {
+    "tag": "lte2135_off",
+    "pll_mhz": 2135.1,
+    "seconds": 2,
+    "amplifier": "off",
+    "highest": 8.1,
+    "usual": 7.0,
+    "cells": []
+   },
+   {
+    "tag": "lte2147.5_pll_up",
+    "pll_mhz": 2147.6,
+    "seconds": 2,
+    "amplifier": "on",
+    "highest": 83.6,
+    "usual": 22.9,
+    "cells": [
+     {
+      "cell": "LTE 5",
+      "rf_mhz": 2147.5,
+      "ppm": 7.689,
+      "ppm_by_time": 7.712,
+      "pss": 177.0,
+      "sss": 9.3,
+      "sss_next": 5.5,
+      "pilots": 556.3,
+      "pilots_next": 7.6,
+      "snr_db": -10.1,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     },
+     {
+      "cell": "LTE 6",
+      "rf_mhz": 2147.5,
+      "ppm": 7.692,
+      "ppm_by_time": 7.689,
+      "pss": 123.1,
+      "sss": 11.4,
+      "sss_next": 5.1,
+      "pilots": 122.7,
+      "pilots_next": 12.7,
+      "snr_db": -16.0,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     }
+    ]
+   },
+   {
+    "tag": "lte2147.5_off",
+    "pll_mhz": 2147.6,
+    "seconds": 2,
+    "amplifier": "off",
+    "highest": 9.2,
+    "usual": 7.1,
+    "cells": []
+   },
+   {
+    "tag": "lte2160_pll_up",
+    "pll_mhz": 2160.1,
+    "seconds": 2,
+    "amplifier": "on",
+    "highest": 45.4,
+    "usual": 8.3,
+    "cells": [
+     {
+      "cell": "LTE 1",
+      "rf_mhz": 2160.0,
+      "ppm": 7.653,
+      "ppm_by_time": 7.659,
+      "pss": 120.6,
+      "sss": 7.7,
+      "sss_next": 3.7,
+      "pilots": 279.9,
+      "pilots_next": 10.8,
+      "snr_db": -15.8,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     }
+    ]
+   },
+   {
+    "tag": "lte2160_off",
+    "pll_mhz": 2160.1,
+    "seconds": 2,
+    "amplifier": "off",
+    "highest": 9.3,
+    "usual": 7.2,
+    "cells": []
+   },
+   {
+    "tag": "lte2162.5_pll_up",
+    "pll_mhz": 2162.6,
+    "seconds": 2,
+    "amplifier": "on",
+    "highest": 134.8,
+    "usual": 30.5,
+    "cells": [
+     {
+      "cell": "LTE 3",
+      "rf_mhz": 2162.5,
+      "ppm": 7.619,
+      "ppm_by_time": 7.764,
+      "pss": 176.1,
+      "sss": 7.7,
+      "sss_next": 4.3,
+      "pilots": 483.9,
+      "pilots_next": 17.5,
+      "snr_db": -10.4,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     },
+     {
+      "cell": "LTE 7",
+      "rf_mhz": 2162.5,
+      "ppm": 7.619,
+      "ppm_by_time": 7.634,
+      "pss": 197.0,
+      "sss": 7.3,
+      "sss_next": 3.3,
+      "pilots": 160.7,
+      "pilots_next": 19.0,
+      "snr_db": -14.0,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     },
+     {
+      "cell": "LTE 8",
+      "rf_mhz": 2162.5,
+      "ppm": 7.619,
+      "ppm_by_time": 6.972,
+      "pss": 61.6,
+      "sss": 5.2,
+      "sss_next": 3.2,
+      "pilots": 408.0,
+      "pilots_next": 17.5,
+      "snr_db": -12.7,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.997
+     }
+    ]
+   },
+   {
+    "tag": "lte2162.5_off",
+    "pll_mhz": 2162.6,
+    "seconds": 2,
+    "amplifier": "off",
+    "highest": 8.9,
+    "usual": 7.1,
+    "cells": []
+   },
+   {
+    "tag": "lte2172.5_pll_up",
+    "pll_mhz": 2172.6,
+    "seconds": 2,
+    "amplifier": "on",
+    "highest": 245.1,
+    "usual": 30.6,
+    "cells": [
+     {
+      "cell": "LTE 9",
+      "rf_mhz": 2172.5,
+      "ppm": 7.593,
+      "ppm_by_time": 7.601,
+      "pss": 307.7,
+      "sss": 8.2,
+      "sss_next": 4.6,
+      "pilots": 560.1,
+      "pilots_next": 3.2,
+      "snr_db": -11.7,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     }
+    ]
+   },
+   {
+    "tag": "lte2172.5_off",
+    "pll_mhz": 2172.6,
+    "seconds": 2,
+    "amplifier": "off",
+    "highest": 8.3,
+    "usual": 7.0,
+    "cells": []
+   },
+   {
+    "tag": "lte2355_pll_up",
+    "pll_mhz": 2355.1,
+    "seconds": 2,
+    "amplifier": "on",
+    "highest": 109.8,
+    "usual": 21.7,
+    "cells": [
+     {
+      "cell": "LTE 10",
+      "rf_mhz": 2355.0,
+      "ppm": 7.571,
+      "ppm_by_time": 7.463,
+      "pss": 102.1,
+      "sss": 8.9,
+      "sss_next": 4.5,
+      "pilots": 461.9,
+      "pilots_next": 3.9,
+      "snr_db": -12.9,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     },
+     {
+      "cell": "LTE 11",
+      "rf_mhz": 2355.0,
+      "ppm": 7.571,
+      "ppm_by_time": 7.522,
+      "pss": 70.6,
+      "sss": 8.2,
+      "sss_next": 4.5,
+      "pilots": 160.7,
+      "pilots_next": 11.5,
+      "snr_db": -16.3,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     }
+    ]
+   },
+   {
+    "tag": "lte2355_off",
+    "pll_mhz": 2355.1,
+    "seconds": 2,
+    "amplifier": "off",
+    "highest": 8.5,
+    "usual": 7.0,
+    "cells": []
+   },
+   {
+    "tag": "ref2",
+    "pll_mhz": 2120.0,
+    "seconds": 3,
+    "amplifier": "on",
+    "cells": [
+     {
+      "cell": "LTE 1",
+      "rf_mhz": 2120.0,
+      "ppm": 7.541,
+      "ppm_by_time": 7.523,
+      "pss": 511.9,
+      "sss": 9.6,
+      "sss_next": 5.0,
+      "pilots": 1313.0,
+      "pilots_next": 28.2,
+      "snr_db": -9.1,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     }
+    ]
+   },
+   {
+    "tag": "ref3",
+    "pll_mhz": 2120.0,
+    "seconds": 3,
+    "amplifier": "on",
+    "cells": [
+     {
+      "cell": "LTE 1",
+      "rf_mhz": 2120.0,
+      "ppm": 7.369,
+      "ppm_by_time": 7.374,
+      "pss": 393.0,
+      "sss": 10.6,
+      "sss_next": 5.3,
+      "pilots": 958.4,
+      "pilots_next": 19.0,
+      "snr_db": -10.1,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     }
+    ]
+   },
+   {
+    "tag": "ref4",
+    "pll_mhz": 2120.0,
+    "seconds": 3,
+    "amplifier": "on",
+    "cells": [
+     {
+      "cell": "LTE 1",
+      "rf_mhz": 2120.0,
+      "ppm": 7.019,
+      "ppm_by_time": 7.022,
+      "pss": 589.5,
+      "sss": 9.0,
+      "sss_next": 4.3,
+      "pilots": 1151.3,
+      "pilots_next": 27.0,
+      "snr_db": -9.4,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     }
+    ]
+   },
+   {
+    "tag": "ref5",
+    "pll_mhz": 2120.0,
+    "seconds": 3,
+    "amplifier": "on",
+    "cells": [
+     {
+      "cell": "LTE 1",
+      "rf_mhz": 2120.0,
+      "ppm": 6.913,
+      "ppm_by_time": 6.922,
+      "pss": 533.6,
+      "sss": 9.0,
+      "sss_next": 4.9,
+      "pilots": 1363.8,
+      "pilots_next": 29.9,
+      "snr_db": -8.6,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     }
+    ]
+   },
+   {
+    "tag": "ref6",
+    "pll_mhz": 2120.0,
+    "seconds": 3,
+    "amplifier": "on",
+    "cells": [
+     {
+      "cell": "LTE 1",
+      "rf_mhz": 2120.0,
+      "ppm": 6.84,
+      "ppm_by_time": 6.88,
+      "pss": 669.9,
+      "sss": 8.8,
+      "sss_next": 5.2,
+      "pilots": 1614.3,
+      "pilots_next": 40.5,
+      "snr_db": -7.9,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     }
+    ]
+   },
+   {
+    "tag": "ref7",
+    "pll_mhz": 2120.0,
+    "seconds": 3,
+    "amplifier": "on",
+    "cells": [
+     {
+      "cell": "LTE 1",
+      "rf_mhz": 2120.0,
+      "ppm": 6.765,
+      "ppm_by_time": 6.761,
+      "pss": 647.3,
+      "sss": 9.3,
+      "sss_next": 5.0,
+      "pilots": 1497.0,
+      "pilots_next": 24.6,
+      "snr_db": -8.3,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     }
+    ]
+   },
+   {
+    "tag": "5g2157.65_pll_low",
+    "pll_mhz": 2157.3999,
+    "seconds": 3,
+    "amplifier": "on",
+    "highest": 409.2,
+    "usual": 27.3,
+    "cells": [
+     {
+      "cell": "5G 1",
+      "rf_mhz": 2157.65,
+      "spacing_khz": 15.0,
+      "pss": 409.2,
+      "sss": 10.9,
+      "sss_next": 2.8,
+      "pilots": 73.7,
+      "pilots_next": 1.4,
+      "blocks": 150,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.993
+     }
+    ]
+   },
+   {
+    "tag": "5g2157.65_pll_high",
+    "pll_mhz": 2157.8999,
+    "seconds": 3,
+    "amplifier": "on",
+    "highest": 429.7,
+    "usual": 23.1,
+    "cells": [
+     {
+      "cell": "5G 1",
+      "rf_mhz": 2157.65,
+      "spacing_khz": 15.0,
+      "pss": 429.7,
+      "sss": 9.7,
+      "sss_next": 2.8,
+      "pilots": 72.7,
+      "pilots_next": 3.0,
+      "blocks": 150,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.992
+     }
+    ]
+   },
+   {
+    "tag": "5g2157.65_off",
+    "pll_mhz": 2157.3999,
+    "seconds": 3,
+    "amplifier": "off",
+    "highest": 5.2,
+    "usual": 4.8,
+    "cells": []
+   },
+   {
+    "tag": "5g2510.55_pll_low",
+    "pll_mhz": 2510.2999,
+    "seconds": 3,
+    "amplifier": "on",
+    "highest": 48.6,
+    "usual": 12.8,
+    "cells": [
+     {
+      "cell": "5G 2",
+      "rf_mhz": 2510.55,
+      "spacing_khz": 30.0,
+      "pss": 48.6,
+      "sss": 7.4,
+      "sss_next": 3.4,
+      "pilots": 26.8,
+      "pilots_next": 6.1,
+      "blocks": 150,
+      "broadcast_channel_read": false
+     },
+     {
+      "cell": "5G 3",
+      "rf_mhz": 2510.55,
+      "spacing_khz": 30.0,
+      "pss": 37.0,
+      "sss": 7.2,
+      "sss_next": 3.9,
+      "pilots": 27.9,
+      "pilots_next": 17.0,
+      "blocks": 150,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.97
+     },
+     {
+      "cell": "5G 4",
+      "rf_mhz": 2510.55,
+      "spacing_khz": 30.0,
+      "pss": 28.1,
+      "sss": 7.3,
+      "sss_next": 3.6,
+      "pilots": 17.3,
+      "pilots_next": 3.6,
+      "blocks": 150,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.97
+     },
+     {
+      "cell": "5G 5",
+      "rf_mhz": 2510.55,
+      "spacing_khz": 30.0,
+      "pss": 22.4,
+      "sss": 9.0,
+      "sss_next": 3.0,
+      "pilots": 16.1,
+      "pilots_next": 1.8,
+      "blocks": 150,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.969
+     },
+     {
+      "cell": "5G 6",
+      "rf_mhz": 2510.55,
+      "spacing_khz": 30.0,
+      "pss": 18.4,
+      "sss": 6.6,
+      "sss_next": 3.2,
+      "pilots": 15.3,
+      "pilots_next": 2.4,
+      "blocks": 150,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.971
+     },
+     {
+      "cell": "5G 7",
+      "rf_mhz": 2510.55,
+      "spacing_khz": 30.0,
+      "pss": 15.9,
+      "sss": 4.9,
+      "sss_next": 3.0,
+      "pilots": 12.1,
+      "pilots_next": 2.5,
+      "blocks": 150,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.919
+     }
+    ]
+   },
+   {
+    "tag": "5g2510.55_pll_high",
+    "pll_mhz": 2510.7999,
+    "seconds": 3,
+    "amplifier": "on",
+    "highest": 83.5,
+    "usual": 14.0,
+    "cells": [
+     {
+      "cell": "5G 2",
+      "rf_mhz": 2510.55,
+      "spacing_khz": 30.0,
+      "pss": 83.5,
+      "sss": 6.2,
+      "sss_next": 2.7,
+      "pilots": 36.4,
+      "pilots_next": 9.1,
+      "blocks": 150,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.982
+     },
+     {
+      "cell": "5G 3",
+      "rf_mhz": 2510.55,
+      "spacing_khz": 30.0,
+      "pss": 49.3,
+      "sss": 6.0,
+      "sss_next": 3.0,
+      "pilots": 31.8,
+      "pilots_next": 11.1,
+      "blocks": 150,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.986
+     },
+     {
+      "cell": "5G 6",
+      "rf_mhz": 2510.55,
+      "spacing_khz": 30.0,
+      "pss": 32.3,
+      "sss": 6.0,
+      "sss_next": 2.9,
+      "pilots": 21.6,
+      "pilots_next": 2.4,
+      "blocks": 150,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.977
+     },
+     {
+      "cell": "5G 4",
+      "rf_mhz": 2510.55,
+      "spacing_khz": 30.0,
+      "pss": 31.7,
+      "sss": 7.4,
+      "sss_next": 2.7,
+      "pilots": 22.5,
+      "pilots_next": 2.8,
+      "blocks": 150,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.973
+     },
+     {
+      "cell": "5G 8",
+      "rf_mhz": 2510.55,
+      "spacing_khz": 30.0,
+      "pss": 20.9,
+      "sss": 6.5,
+      "sss_next": 2.4,
+      "pilots": 14.8,
+      "pilots_next": 3.5,
+      "blocks": 150,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.962
+     },
+     {
+      "cell": "5G 5",
+      "rf_mhz": 2510.55,
+      "spacing_khz": 30.0,
+      "pss": 20.1,
+      "sss": 6.3,
+      "sss_next": 2.3,
+      "pilots": 14.1,
+      "pilots_next": 4.4,
+      "blocks": 150,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.968
+     }
+    ]
+   },
+   {
+    "tag": "5g2510.55_off",
+    "pll_mhz": 2510.2999,
+    "seconds": 3,
+    "amplifier": "off",
+    "highest": 5.7,
+    "usual": 4.8,
+    "cells": []
+   },
+   {
+    "tag": "5g2600.55_pll_low",
+    "pll_mhz": 2600.2999,
+    "seconds": 3,
+    "amplifier": "on",
+    "highest": 58.5,
+    "usual": 9.3,
+    "cells": [
+     {
+      "cell": "5G 3",
+      "rf_mhz": 2600.55,
+      "spacing_khz": 30.0,
+      "pss": 58.5,
+      "sss": 7.3,
+      "sss_next": 2.4,
+      "pilots": 32.7,
+      "pilots_next": 10.0,
+      "blocks": 150,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.981
+     },
+     {
+      "cell": "5G 4",
+      "rf_mhz": 2600.55,
+      "spacing_khz": 30.0,
+      "pss": 38.0,
+      "sss": 7.1,
+      "sss_next": 3.0,
+      "pilots": 20.1,
+      "pilots_next": 3.0,
+      "blocks": 150,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.972
+     },
+     {
+      "cell": "5G 7",
+      "rf_mhz": 2600.55,
+      "spacing_khz": 30.0,
+      "pss": 18.2,
+      "sss": 6.1,
+      "sss_next": 3.2,
+      "pilots": 8.8,
+      "pilots_next": 2.3,
+      "blocks": 150,
+      "broadcast_channel_read": false
+     },
+     {
+      "cell": "5G 5",
+      "rf_mhz": 2600.55,
+      "spacing_khz": 30.0,
+      "pss": 17.2,
+      "sss": 6.4,
+      "sss_next": 3.3,
+      "pilots": 11.8,
+      "pilots_next": 3.3,
+      "blocks": 150,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.935
+     },
+     {
+      "cell": "5G 7",
+      "rf_mhz": 2600.55,
+      "spacing_khz": 30.0,
+      "pss": 14.3,
+      "sss": 5.2,
+      "sss_next": 3.0,
+      "pilots": 9.3,
+      "pilots_next": 1.7,
+      "blocks": 150,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.854
+     },
+     {
+      "cell": "5G 8",
+      "rf_mhz": 2600.55,
+      "spacing_khz": 30.0,
+      "pss": 13.9,
+      "sss": 6.5,
+      "sss_next": 2.6,
+      "pilots": 10.0,
+      "pilots_next": 1.8,
+      "blocks": 150,
+      "broadcast_channel_read": false
+     }
+    ]
+   },
+   {
+    "tag": "5g2600.55_pll_high",
+    "pll_mhz": 2600.7999,
+    "seconds": 3,
+    "amplifier": "on",
+    "highest": 88.0,
+    "usual": 16.8,
+    "cells": [
+     {
+      "cell": "5G 3",
+      "rf_mhz": 2600.55,
+      "spacing_khz": 30.0,
+      "pss": 88.0,
+      "sss": 6.4,
+      "sss_next": 3.0,
+      "pilots": 39.4,
+      "pilots_next": 14.8,
+      "blocks": 150,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.989
+     },
+     {
+      "cell": "5G 4",
+      "rf_mhz": 2600.55,
+      "spacing_khz": 30.0,
+      "pss": 45.5,
+      "sss": 7.2,
+      "sss_next": 2.9,
+      "pilots": 21.7,
+      "pilots_next": 5.1,
+      "blocks": 150,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.951
+     },
+     {
+      "cell": "5G 5",
+      "rf_mhz": 2600.55,
+      "spacing_khz": 30.0,
+      "pss": 22.7,
+      "sss": 6.9,
+      "sss_next": 3.0,
+      "pilots": 16.7,
+      "pilots_next": 6.0,
+      "blocks": 150,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.958
+     },
+     {
+      "cell": "5G 7",
+      "rf_mhz": 2600.55,
+      "spacing_khz": 30.0,
+      "pss": 12.7,
+      "sss": 5.6,
+      "sss_next": 2.9,
+      "pilots": 9.1,
+      "pilots_next": 3.3,
+      "blocks": 150,
+      "broadcast_channel_read": false
+     },
+     {
+      "cell": "5G 3",
+      "rf_mhz": 2600.55,
+      "spacing_khz": 30.0,
+      "pss": 12.5,
+      "sss": 6.4,
+      "sss_next": 3.0,
+      "pilots": 10.6,
+      "pilots_next": 0.8,
+      "blocks": 150,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.93
+     },
+     {
+      "cell": "5G 6",
+      "rf_mhz": 2600.55,
+      "spacing_khz": 30.0,
+      "pss": 12.1,
+      "sss": 6.1,
+      "sss_next": 3.1,
+      "pilots": 11.8,
+      "pilots_next": 2.0,
+      "blocks": 150,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.919
+     }
+    ]
+   },
+   {
+    "tag": "5g2600.55_off",
+    "pll_mhz": 2600.2999,
+    "seconds": 3,
+    "amplifier": "off",
+    "highest": 6.2,
+    "usual": 5.0,
+    "cells": []
+   }
+  ],
+  "packets": [
+   {
+    "tag": "ble2402",
+    "pll_mhz": 2402.0,
+    "ms": 393,
+    "amplifier": "on",
+    "look_for": "ble37",
+    "like_a_packet": 18,
+    "right_crc24": 8,
+    "offsets_khz": {
+     "-40": 2,
+     "-20": 6
+    }
+   },
+   {
+    "tag": "ble2426",
+    "pll_mhz": 2426.0,
+    "ms": 393,
+    "amplifier": "on",
+    "look_for": "ble38",
+    "like_a_packet": 18,
+    "right_crc24": 3,
+    "offsets_khz": {
+     "-40": 1,
+     "-20": 2
+    }
+   },
+   {
+    "tag": "ble2480",
+    "pll_mhz": 2480.0,
+    "ms": 393,
+    "amplifier": "on",
+    "look_for": "ble39",
+    "like_a_packet": 25,
+    "right_crc24": 6,
+    "offsets_khz": {
+     "-40": 1,
+     "-20": 5
+    }
+   },
+   {
+    "tag": "ble2402_pll_up",
+    "pll_mhz": 2402.1,
+    "ms": 393,
+    "amplifier": "on",
+    "look_for": "ble37",
+    "like_a_packet": 9,
+    "right_crc24": 3,
+    "offsets_khz": {
+     "-140": 1,
+     "-120": 2
+    }
+   },
+   {
+    "tag": "ble2402_off",
+    "pll_mhz": 2402.0,
+    "ms": 393,
+    "amplifier": "off",
+    "look_for": "ble37",
+    "like_a_packet": 0,
+    "right_crc24": 0
+   },
+   {
+    "tag": "ble_beside",
+    "pll_mhz": 2390.0,
+    "ms": 393,
+    "amplifier": "on",
+    "look_for": "ble37",
+    "like_a_packet": 0,
+    "right_crc24": 0
+   },
+   {
+    "tag": "wifi2412",
+    "pll_mhz": 2412.0,
+    "ms": 393,
+    "amplifier": "on",
+    "look_for": "dsss",
+    "headers_right_crc16": 96,
+    "frames_right_crc32": 41,
+    "beacons": 9,
+    "offsets_khz": {
+     "-40": 4,
+     "-20": 15,
+     "0": 22
+    }
+   },
+   {
+    "tag": "wifi2437",
+    "pll_mhz": 2437.0,
+    "ms": 393,
+    "amplifier": "on",
+    "look_for": "dsss",
+    "headers_right_crc16": 25,
+    "frames_right_crc32": 8,
+    "beacons": 7,
+    "offsets_khz": {
+     "-40": 1,
+     "-20": 7
+    }
+   },
+   {
+    "tag": "wifi2462",
+    "pll_mhz": 2462.0,
+    "ms": 393,
+    "amplifier": "on",
+    "look_for": "dsss",
+    "headers_right_crc16": 29,
+    "frames_right_crc32": 8,
+    "beacons": 8,
+    "offsets_khz": {
+     "-20": 8
+    }
+   },
+   {
+    "tag": "wifi2412_pll_up",
+    "pll_mhz": 2412.1,
+    "ms": 393,
+    "amplifier": "on",
+    "look_for": "dsss",
+    "headers_right_crc16": 98,
+    "frames_right_crc32": 48,
+    "beacons": 19,
+    "offsets_khz": {
+     "-160": 1,
+     "-140": 3,
+     "-120": 12,
+     "-100": 27,
+     "-80": 5
+    }
+   },
+   {
+    "tag": "wifi2412_off",
+    "pll_mhz": 2412.0,
+    "ms": 393,
+    "amplifier": "off",
+    "look_for": "dsss",
+    "headers_right_crc16": 0,
+    "frames_right_crc32": 0,
+    "beacons": 0
+   },
+   {
+    "tag": "wifi5745",
+    "pll_mhz": 5744.9998,
+    "ms": 144,
+    "amplifier": "on",
+    "look_for": "ofdm",
+    "bursts": 369,
+    "with_training_field": 116,
+    "stated_duration_is_right": 51,
+    "by_chance": 0.38,
+    "offsets_khz": {
+     "-80": 2,
+     "-60": 19,
+     "40": 10,
+     "60": 18,
+     "80": 2
+    }
+   },
+   {
+    "tag": "wifi5745_pll_up",
+    "pll_mhz": 5745.1498,
+    "ms": 144,
+    "amplifier": "on",
+    "look_for": "ofdm",
+    "bursts": 404,
+    "with_training_field": 46,
+    "stated_duration_is_right": 17,
+    "by_chance": 0.16,
+    "offsets_khz": {
+     "-280": 1,
+     "-220": 5,
+     "-200": 6,
+     "-100": 1,
+     "-80": 4
+    }
+   },
+   {
+    "tag": "wifi5745_off",
+    "pll_mhz": 5744.9998,
+    "ms": 48,
+    "amplifier": "off",
+    "look_for": "ofdm",
+    "bursts": 0,
+    "with_training_field": 0,
+    "stated_duration_is_right": 0,
+    "by_chance": 0
+   },
+   {
+    "tag": "wifi_beside",
+    "pll_mhz": 5732.4998,
+    "ms": 48,
+    "amplifier": "on",
+    "look_for": "ofdm",
+    "bursts": 2,
+    "with_training_field": 0,
+    "stated_duration_is_right": 0,
+    "by_chance": 0
+   },
+   {
+    "tag": "wifi5220",
+    "pll_mhz": 5220.0,
+    "ms": 96,
+    "amplifier": "on",
+    "look_for": "ofdm",
+    "bursts": 14,
+    "with_training_field": 1,
+    "stated_duration_is_right": 0,
+    "by_chance": 0.0
+   },
+   {
+    "tag": "aircraft1090",
+    "pll_mhz": 2180.0,
+    "ms": 192,
+    "amplifier": "on",
+    "look_for": "mode_s",
+    "like_a_preamble": 9206,
+    "right_crc24": 0,
+    "hidden_frames_found": {
+     "14 dB": "36 of 40",
+     "10 dB": "22 of 40",
+     "7 dB": "6 of 40"
+    }
+   }
+  ],
+  "through_a_third": [
+   {
+    "tag": "lte739_third, spectrum as usual",
+    "pll_mhz": 2217.0,
+    "ratio": "1/3",
+    "seconds": 60,
+    "amplifier": "on",
+    "highest": 5.6,
+    "next": 5.5,
+    "usual": 5.0,
+    "cells": []
+   },
+   {
+    "tag": "lte739_third, spectrum turned round",
+    "pll_mhz": 2217.0,
+    "ratio": "1/3",
+    "seconds": 60,
+    "amplifier": "on",
+    "highest": 5.8,
+    "next": 5.8,
+    "usual": 5.1,
+    "cells": []
+   },
+   {
+    "tag": "lte739_third, with a cell of -35 dB hidden",
+    "pll_mhz": 2217.0,
+    "ratio": "1/3",
+    "seconds": 60,
+    "amplifier": "on",
+    "highest": 12.0,
+    "next": 5.9,
+    "usual": 5.0,
+    "found_it": true,
+    "cells": []
+   },
+   {
+    "tag": "lte751_third, spectrum as usual",
+    "pll_mhz": 2253.0,
+    "ratio": "1/3",
+    "seconds": 60,
+    "amplifier": "on",
+    "highest": 5.7,
+    "next": 5.7,
+    "usual": 5.0,
+    "cells": []
+   },
+   {
+    "tag": "lte751_third, spectrum turned round",
+    "pll_mhz": 2253.0,
+    "ratio": "1/3",
+    "seconds": 60,
+    "amplifier": "on",
+    "highest": 5.5,
+    "next": 5.4,
+    "usual": 5.0,
+    "cells": []
+   },
+   {
+    "tag": "lte751_third, with a cell of -35 dB hidden",
+    "pll_mhz": 2253.0,
+    "ratio": "1/3",
+    "seconds": 60,
+    "amplifier": "on",
+    "highest": 11.2,
+    "next": 6.0,
+    "usual": 5.1,
+    "found_it": true,
+    "cells": []
+   },
+   {
+    "tag": "lte763_third, spectrum as usual",
+    "pll_mhz": 2289.0,
+    "ratio": "1/3",
+    "seconds": 60,
+    "amplifier": "on",
+    "highest": 5.8,
+    "next": 5.7,
+    "usual": 5.0,
+    "cells": []
+   },
+   {
+    "tag": "lte763_third, spectrum turned round",
+    "pll_mhz": 2289.0,
+    "ratio": "1/3",
+    "seconds": 60,
+    "amplifier": "on",
+    "highest": 5.7,
+    "next": 5.7,
+    "usual": 5.1,
+    "cells": []
+   },
+   {
+    "tag": "lte763_third, with a cell of -35 dB hidden",
+    "pll_mhz": 2289.0,
+    "ratio": "1/3",
+    "seconds": 60,
+    "amplifier": "on",
+    "highest": 8.4,
+    "next": 5.8,
+    "usual": 5.1,
+    "found_it": true,
+    "cells": []
+   }
+  ]
+ },
+ "lte_with_the_pll_elsewhere": {
+  "image": "an earlier build of the same program",
+  "image_sha256": "566516d2567e7c6ff669f339fbf46aca0a8a1914467a2e7a2fc6477264380924",
+  "started": "2026-12-31T21:12:06Z",
+  "seconds_each": 1,
+  "cells": [
+   {
+    "tag": "ref1",
+    "pll_mhz": 2120.0,
+    "seconds": 6,
+    "amplifier": "on",
+    "cells": [
+     {
+      "cell": "LTE 1",
+      "rf_mhz": 2120.0,
+      "ppm": 5.204,
+      "ppm_by_time": 5.188,
+      "pss": 553.2,
+      "sss": 7.3,
+      "sss_next": 4.4,
+      "pilots": 1657.6,
+      "pilots_next": 37.5,
+      "snr_db": -9.5,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     }
+    ]
+   },
+   {
+    "tag": "ref2",
+    "pll_mhz": 2120.0,
+    "seconds": 3,
+    "amplifier": "on",
+    "cells": [
+     {
+      "cell": "LTE 1",
+      "rf_mhz": 2120.0,
+      "ppm": 4.721,
+      "ppm_by_time": 4.72,
+      "pss": 385.7,
+      "sss": 7.8,
+      "sss_next": 4.3,
+      "pilots": 916.3,
+      "pilots_next": 26.2,
+      "snr_db": -10.4,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     }
+    ]
+   },
+   {
+    "tag": "ref3",
+    "pll_mhz": 2120.0,
+    "seconds": 3,
+    "amplifier": "on",
+    "cells": [
+     {
+      "cell": "LTE 1",
+      "rf_mhz": 2120.0,
+      "ppm": 4.649,
+      "ppm_by_time": 4.617,
+      "pss": 389.9,
+      "sss": 8.3,
+      "sss_next": 4.7,
+      "pilots": 1034.9,
+      "pilots_next": 20.0,
+      "snr_db": -9.9,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     }
+    ]
+   },
+   {
+    "tag": "ref4",
+    "pll_mhz": 2120.0,
+    "seconds": 3,
+    "amplifier": "on",
+    "cells": [
+     {
+      "cell": "LTE 1",
+      "rf_mhz": 2120.0,
+      "ppm": 4.592,
+      "ppm_by_time": 4.6,
+      "pss": 519.3,
+      "sss": 7.7,
+      "sss_next": 4.6,
+      "pilots": 1198.7,
+      "pilots_next": 21.1,
+      "snr_db": -9.4,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     }
+    ]
+   },
+   {
+    "tag": "v2120",
+    "pll_mhz": 2120.0,
+    "seconds": 1.0,
+    "amplifier": "on",
+    "highest": 216.1,
+    "usual": 23.8,
+    "cells": [
+     {
+      "cell": "LTE 1",
+      "rf_mhz": 2120.0,
+      "ppm": 5.05,
+      "ppm_by_time": 5.116,
+      "pss": 174.4,
+      "sss": 6.7,
+      "sss_next": 4.3,
+      "pilots": 332.8,
+      "pilots_next": 10.7,
+      "snr_db": -12.2,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.999
+     }
+    ]
+   },
+   {
+    "tag": "v2130",
+    "pll_mhz": 2130.0,
+    "seconds": 1.0,
+    "amplifier": "on",
+    "highest": 111.5,
+    "usual": 26.7,
+    "cells": [
+     {
+      "cell": "LTE 4",
+      "rf_mhz": 2130.0,
+      "ppm": 4.98,
+      "ppm_by_time": 4.821,
+      "pss": 70.1,
+      "sss": 8.3,
+      "sss_next": 4.4,
+      "pilots": 50.6,
+      "pilots_next": 3.8,
+      "snr_db": -18.6,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.983
+     },
+     {
+      "cell": "LTE 3",
+      "rf_mhz": 2130.0,
+      "ppm": 4.982,
+      "ppm_by_time": 8.265,
+      "pss": 23.0,
+      "sss": 3.3,
+      "sss_next": 2.8,
+      "pilots": 48.6,
+      "pilots_next": 4.0,
+      "snr_db": -22.4,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.949
+     }
+    ]
+   },
+   {
+    "tag": "v2135",
+    "pll_mhz": 2135.0,
+    "seconds": 1.0,
+    "amplifier": "on",
+    "highest": 328.0,
+    "usual": 28.0,
+    "cells": [
+     {
+      "cell": "LTE 1",
+      "rf_mhz": 2135.0,
+      "ppm": 4.953,
+      "ppm_by_time": 4.918,
+      "pss": 185.4,
+      "sss": 7.1,
+      "sss_next": 3.7,
+      "pilots": 231.6,
+      "pilots_next": 12.8,
+      "snr_db": -15.1,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     }
+    ]
+   },
+   {
+    "tag": "v2147",
+    "pll_mhz": 2147.0,
+    "seconds": 1.0,
+    "amplifier": "on",
+    "highest": 181.0,
+    "usual": 18.2,
+    "cells": [
+     {
+      "cell": "LTE 5",
+      "rf_mhz": 2147.5,
+      "ppm": 4.884,
+      "ppm_by_time": 4.743,
+      "pss": 205.2,
+      "sss": 9.6,
+      "sss_next": 4.6,
+      "pilots": 504.8,
+      "pilots_next": 3.6,
+      "snr_db": -8.4,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     }
+    ]
+   },
+   {
+    "tag": "v2148",
+    "pll_mhz": 2148.0,
+    "seconds": 1.0,
+    "amplifier": "on",
+    "highest": 219.0,
+    "usual": 25.0,
+    "cells": [
+     {
+      "cell": "LTE 5",
+      "rf_mhz": 2147.5,
+      "ppm": 4.881,
+      "ppm_by_time": 4.875,
+      "pss": 142.2,
+      "sss": 9.9,
+      "sss_next": 4.9,
+      "pilots": 338.8,
+      "pilots_next": 3.3,
+      "snr_db": -10.7,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     }
+    ]
+   },
+   {
+    "tag": "v2160",
+    "pll_mhz": 2160.0,
+    "seconds": 1.0,
+    "amplifier": "on",
+    "highest": 181.0,
+    "usual": 13.6,
+    "cells": [
+     {
+      "cell": "LTE 1",
+      "rf_mhz": 2160.0,
+      "ppm": 4.815,
+      "ppm_by_time": 4.888,
+      "pss": 148.5,
+      "sss": 6.0,
+      "sss_next": 3.6,
+      "pilots": 279.4,
+      "pilots_next": 5.7,
+      "snr_db": -14.7,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     }
+    ]
+   },
+   {
+    "tag": "v2162",
+    "pll_mhz": 2162.0,
+    "seconds": 1.0,
+    "amplifier": "on",
+    "highest": 35.3,
+    "usual": 11.4,
+    "cells": [
+     {
+      "cell": "LTE 8",
+      "rf_mhz": 2162.5,
+      "ppm": 4.801,
+      "ppm_by_time": 4.071,
+      "pss": 23.7,
+      "sss": 5.3,
+      "sss_next": 3.5,
+      "pilots": 35.7,
+      "pilots_next": 4.6,
+      "snr_db": -22.9,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.9
+     }
+    ]
+   },
+   {
+    "tag": "v2163",
+    "pll_mhz": 2163.0,
+    "seconds": 1.0,
+    "amplifier": "on",
+    "highest": 44.1,
+    "usual": 15.1,
+    "cells": [
+     {
+      "cell": "LTE 12",
+      "rf_mhz": 2162.5,
+      "ppm": 4.8,
+      "ppm_by_time": 5.516,
+      "pss": 19.0,
+      "sss": 6.1,
+      "sss_next": 3.2,
+      "pilots": 34.1,
+      "pilots_next": 7.3,
+      "snr_db": -21.9,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.927
+     },
+     {
+      "cell": "LTE 8",
+      "rf_mhz": 2162.5,
+      "ppm": 4.803,
+      "ppm_by_time": 4.583,
+      "pss": 30.3,
+      "sss": 6.3,
+      "sss_next": 3.3,
+      "pilots": 51.6,
+      "pilots_next": 5.6,
+      "snr_db": -19.9,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.857
+     }
+    ]
+   },
+   {
+    "tag": "v2172",
+    "pll_mhz": 2172.0,
+    "seconds": 1.0,
+    "amplifier": "on",
+    "highest": 107.3,
+    "usual": 13.4,
+    "cells": [
+     {
+      "cell": "LTE 9",
+      "rf_mhz": 2172.5,
+      "ppm": 4.771,
+      "ppm_by_time": 4.787,
+      "pss": 110.1,
+      "sss": 8.4,
+      "sss_next": 4.6,
+      "pilots": 192.9,
+      "pilots_next": 3.1,
+      "snr_db": -15.7,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     },
+     {
+      "cell": "LTE 13",
+      "rf_mhz": 2172.5,
+      "ppm": 4.771,
+      "ppm_by_time": 4.45,
+      "pss": 22.7,
+      "sss": 5.3,
+      "sss_next": 3.2,
+      "pilots": 71.3,
+      "pilots_next": 3.5,
+      "snr_db": -19.4,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.946
+     }
+    ]
+   },
+   {
+    "tag": "v2173",
+    "pll_mhz": 2173.0,
+    "seconds": 1.0,
+    "amplifier": "on",
+    "highest": 141.3,
+    "usual": 15.8,
+    "cells": [
+     {
+      "cell": "LTE 9",
+      "rf_mhz": 2172.5,
+      "ppm": 4.772,
+      "ppm_by_time": 4.724,
+      "pss": 76.0,
+      "sss": 7.7,
+      "sss_next": 4.1,
+      "pilots": 141.7,
+      "pilots_next": 3.5,
+      "snr_db": -16.7,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     },
+     {
+      "cell": "LTE 13",
+      "rf_mhz": 2172.5,
+      "ppm": 4.774,
+      "ppm_by_time": 5.683,
+      "pss": 18.6,
+      "sss": 5.5,
+      "sss_next": 2.7,
+      "pilots": 41.0,
+      "pilots_next": 3.3,
+      "snr_db": -25.0,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.909
+     }
+    ]
+   },
+   {
+    "tag": "v2355",
+    "pll_mhz": 2355.0,
+    "seconds": 1.0,
+    "amplifier": "on",
+    "highest": 93.2,
+    "usual": 11.5,
+    "cells": [
+     {
+      "cell": "LTE 10",
+      "rf_mhz": 2355.0,
+      "ppm": 4.718,
+      "ppm_by_time": 4.758,
+      "pss": 84.9,
+      "sss": 12.1,
+      "sss_next": 6.3,
+      "pilots": 302.8,
+      "pilots_next": 3.6,
+      "snr_db": -13.1,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     }
+    ]
+   }
+  ],
+  "slope": "by how much a signal moves for each Hz that the PLL moves, with the drift of the crystal taken out. 1 is direct reception",
+  "slopes": [
+   {
+    "rf_mhz": 2120.0,
+    "pll_mhz": [
+     2120.0,
+     2120.1
+    ],
+    "slope": 1.00018
+   },
+   {
+    "rf_mhz": 2130.0,
+    "pll_mhz": [
+     2130.0,
+     2130.1
+    ],
+    "slope": 0.99987
+   },
+   {
+    "rf_mhz": 2130.0,
+    "pll_mhz": [
+     2130.0,
+     2130.1
+    ],
+    "slope": 0.99983
+   },
+   {
+    "rf_mhz": 2135.0,
+    "pll_mhz": [
+     2135.0,
+     2135.1
+    ],
+    "slope": 0.99961
+   },
+   {
+    "rf_mhz": 2147.5,
+    "pll_mhz": [
+     2147.0,
+     2147.6
+    ],
+    "slope": 0.99992
+   },
+   {
+    "rf_mhz": 2147.5,
+    "pll_mhz": [
+     2147.0,
+     2148.0
+    ],
+    "slope": 1.00001
+   },
+   {
+    "rf_mhz": 2147.5,
+    "pll_mhz": [
+     2147.6,
+     2148.0
+    ],
+    "slope": 1.00013
+   },
+   {
+    "rf_mhz": 2160.0,
+    "pll_mhz": [
+     2160.0,
+     2160.1
+    ],
+    "slope": 0.99947
+   },
+   {
+    "rf_mhz": 2162.5,
+    "pll_mhz": [
+     2162.0,
+     2162.6
+    ],
+    "slope": 0.99991
+   },
+   {
+    "rf_mhz": 2162.5,
+    "pll_mhz": [
+     2162.0,
+     2163.0
+    ],
+    "slope": 1.00001
+   },
+   {
+    "rf_mhz": 2162.5,
+    "pll_mhz": [
+     2162.6,
+     2163.0
+    ],
+    "slope": 1.00017
+   },
+   {
+    "rf_mhz": 2172.5,
+    "pll_mhz": [
+     2172.0,
+     2172.6
+    ],
+    "slope": 0.9999
+   },
+   {
+    "rf_mhz": 2172.5,
+    "pll_mhz": [
+     2172.0,
+     2173.0
+    ],
+    "slope": 1.00001
+   },
+   {
+    "rf_mhz": 2172.5,
+    "pll_mhz": [
+     2172.6,
+     2173.0
+    ],
+    "slope": 1.00017
+   },
+   {
+    "rf_mhz": 2172.5,
+    "pll_mhz": [
+     2172.0,
+     2173.0
+    ],
+    "slope": 1.00001
+   },
+   {
+    "rf_mhz": 2355.0,
+    "pll_mhz": [
+     2355.0,
+     2355.1
+    ],
+    "slope": 0.99976
+   }
+  ]
+ },
+ "through_a_third_of_the_5_ghz_path": {
+  "image": "an earlier build of the same program",
+  "image_sha256": "791f5a911dbe358c601c7254115f6ed2071e75294055a8f7fd40ede3e74f4995",
+  "started": "2026-12-31T21:35:38Z",
+  "rf_mhz": [
+   1930,
+   1995
+  ],
+  "recordings": 66,
+  "seconds_each": 2,
+  "searches": 132,
+  "cells_found": 0,
+  "highest": 11.0,
+  "limit": 13,
+  "hidden_cells": [
+   {
+    "db_per_carrier": -25,
+    "found": 62,
+    "of": 66,
+    "weakest": 15.1
+   },
+   {
+    "db_per_carrier": -27,
+    "found": 28,
+    "of": 66,
+    "weakest": 8.8
+   }
+  ]
+ },
+ "through_rtl_tcp": {
+  "image": "APP=live_sdr",
+  "image_sha256": "ef8785f98ed5699c34cc10196225f947c10a9ba66399dc574ea251d5d1dc8ce8",
+  "started": "2026-12-31T23:12:14Z",
+  "client": "rtl_433 23.11, unmodified",
+  "frames_missing": 0,
+  "late_looks": 0,
+  "cells": [
+   {
+    "tag": "ref1",
+    "pll_mhz": 2120.0,
+    "seconds": 7.17,
+    "amplifier": "on",
+    "cells": [
+     {
+      "cell": "LTE 1",
+      "rf_mhz": 2120.0,
+      "ppm": 7.342,
+      "ppm_by_time": 7.337,
+      "pss": 1164.3,
+      "sss": 9.4,
+      "sss_next": 5.1,
+      "pilots": 2286.8,
+      "pilots_next": 44.6,
+      "snr_db": -8.3,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     }
+    ]
+   },
+   {
+    "tag": "ref2",
+    "pll_mhz": 2120.0,
+    "seconds": 59.39,
+    "amplifier": "on",
+    "cells": [
+     {
+      "cell": "LTE 1",
+      "rf_mhz": 2120.0,
+      "ppm": 7.118,
+      "ppm_by_time": 7.118,
+      "pss": 1457.9,
+      "sss": 9.9,
+      "sss_next": 5.1,
+      "pilots": 2367.0,
+      "pilots_next": 49.7,
+      "snr_db": -9.9,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     }
+    ]
+   },
+   {
+    "tag": "l2120up",
+    "pll_mhz": 2120.1,
+    "seconds": 3.41,
+    "amplifier": "on",
+    "highest": 679.4,
+    "usual": 42.7,
+    "cells": [
+     {
+      "cell": "LTE 1",
+      "rf_mhz": 2120.0,
+      "ppm": 7.329,
+      "ppm_by_time": 7.331,
+      "pss": 676.1,
+      "sss": 10.0,
+      "sss_next": 5.5,
+      "pilots": 1564.8,
+      "pilots_next": 41.1,
+      "snr_db": -8.6,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     },
+     {
+      "cell": "LTE 2",
+      "rf_mhz": 2120.0,
+      "ppm": 7.329,
+      "ppm_by_time": 7.332,
+      "pss": 91.9,
+      "sss": 6.0,
+      "sss_next": 3.4,
+      "pilots": 366.6,
+      "pilots_next": 18.0,
+      "snr_db": -14.1,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.998
+     }
+    ]
+   },
+   {
+    "tag": "l2355",
+    "pll_mhz": 2355.0,
+    "seconds": 3.35,
+    "amplifier": "on",
+    "highest": 243.2,
+    "usual": 27.3,
+    "cells": [
+     {
+      "cell": "LTE 10",
+      "rf_mhz": 2355.0,
+      "ppm": 7.314,
+      "ppm_by_time": 7.335,
+      "pss": 316.2,
+      "sss": 9.7,
+      "sss_next": 5.1,
+      "pilots": 1112.0,
+      "pilots_next": 3.3,
+      "snr_db": -10.7,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     },
+     {
+      "cell": "LTE 11",
+      "rf_mhz": 2355.0,
+      "ppm": 7.314,
+      "ppm_by_time": 7.34,
+      "pss": 77.0,
+      "sss": 7.5,
+      "sss_next": 4.2,
+      "pilots": 182.5,
+      "pilots_next": 4.1,
+      "snr_db": -16.8,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     }
+    ]
+   },
+   {
+    "tag": "l2172",
+    "pll_mhz": 2172.5,
+    "seconds": 3.41,
+    "amplifier": "on",
+    "highest": 318.4,
+    "usual": 39.4,
+    "cells": [
+     {
+      "cell": "LTE 9",
+      "rf_mhz": 2172.5,
+      "ppm": 7.3,
+      "ppm_by_time": 7.3,
+      "pss": 311.5,
+      "sss": 7.8,
+      "sss_next": 5.0,
+      "pilots": 657.1,
+      "pilots_next": 4.1,
+      "snr_db": -11.5,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     }
+    ]
+   },
+   {
+    "tag": "l2147",
+    "pll_mhz": 2147.5,
+    "seconds": 3.41,
+    "amplifier": "on",
+    "highest": 161.6,
+    "usual": 53.0,
+    "cells": [
+     {
+      "cell": "LTE 5",
+      "rf_mhz": 2147.5,
+      "ppm": 7.283,
+      "ppm_by_time": 6.967,
+      "pss": 271.2,
+      "sss": 9.6,
+      "sss_next": 6.5,
+      "pilots": 1255.6,
+      "pilots_next": 16.0,
+      "snr_db": -8.6,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     },
+     {
+      "cell": "LTE 6",
+      "rf_mhz": 2147.5,
+      "ppm": 7.282,
+      "ppm_by_time": 7.278,
+      "pss": 169.2,
+      "sss": 7.3,
+      "sss_next": 3.7,
+      "pilots": 227.0,
+      "pilots_next": 28.3,
+      "snr_db": -15.2,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 1.0
+     }
+    ]
+   },
+   {
+    "tag": "n2157",
+    "pll_mhz": 2157.4,
+    "seconds": 3.41,
+    "amplifier": "on",
+    "highest": 430.5,
+    "usual": 29.5,
+    "cells": [
+     {
+      "cell": "5G 1",
+      "rf_mhz": 2157.65,
+      "spacing_khz": 15.0,
+      "pss": 430.5,
+      "sss": 10.7,
+      "sss_next": 3.0,
+      "pilots": 71.9,
+      "pilots_next": -2.0,
+      "blocks": 155,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.884
+     }
+    ]
+   },
+   {
+    "tag": "n2510",
+    "pll_mhz": 2510.3,
+    "seconds": 4.37,
+    "amplifier": "on",
+    "highest": 63.5,
+    "usual": 14.3,
+    "cells": [
+     {
+      "cell": "5G 2",
+      "rf_mhz": 2510.55,
+      "spacing_khz": 30.0,
+      "pss": 63.5,
+      "sss": 7.3,
+      "sss_next": 3.1,
+      "pilots": 37.3,
+      "pilots_next": 8.9,
+      "blocks": 203,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.98
+     },
+     {
+      "cell": "5G 9",
+      "rf_mhz": 2510.55,
+      "spacing_khz": 30.0,
+      "pss": 33.3,
+      "sss": 6.6,
+      "sss_next": 2.8,
+      "pilots": 20.5,
+      "pilots_next": 2.9,
+      "blocks": 203,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.965
+     },
+     {
+      "cell": "5G 5",
+      "rf_mhz": 2510.55,
+      "spacing_khz": 30.0,
+      "pss": 30.1,
+      "sss": 7.5,
+      "sss_next": 3.2,
+      "pilots": 17.9,
+      "pilots_next": 3.0,
+      "blocks": 203,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.973
+     },
+     {
+      "cell": "5G 8",
+      "rf_mhz": 2510.55,
+      "spacing_khz": 30.0,
+      "pss": 21.3,
+      "sss": 4.9,
+      "sss_next": 2.9,
+      "pilots": 10.4,
+      "pilots_next": 2.1,
+      "blocks": 203,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.955
+     },
+     {
+      "cell": "5G 6",
+      "rf_mhz": 2510.55,
+      "spacing_khz": 30.0,
+      "pss": 19.8,
+      "sss": 7.0,
+      "sss_next": 2.6,
+      "pilots": 19.9,
+      "pilots_next": 2.1,
+      "blocks": 203,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.975
+     },
+     {
+      "cell": "5G 3",
+      "rf_mhz": 2510.55,
+      "spacing_khz": 30.0,
+      "pss": 17.6,
+      "sss": 5.6,
+      "sss_next": 2.5,
+      "pilots": 10.7,
+      "pilots_next": 1.4,
+      "blocks": 203,
+      "broadcast_channel_read": false
+     }
+    ]
+   },
+   {
+    "tag": "n2600",
+    "pll_mhz": 2600.3,
+    "seconds": 4.44,
+    "amplifier": "on",
+    "highest": 85.1,
+    "usual": 13.7,
+    "cells": [
+     {
+      "cell": "5G 3",
+      "rf_mhz": 2600.55,
+      "spacing_khz": 30.0,
+      "pss": 85.1,
+      "sss": 7.8,
+      "sss_next": 2.8,
+      "pilots": 41.7,
+      "pilots_next": 14.4,
+      "blocks": 207,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.991
+     },
+     {
+      "cell": "5G 5",
+      "rf_mhz": 2600.55,
+      "spacing_khz": 30.0,
+      "pss": 23.1,
+      "sss": 6.6,
+      "sss_next": 3.5,
+      "pilots": 14.9,
+      "pilots_next": 2.9,
+      "blocks": 207,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.973
+     },
+     {
+      "cell": "5G 4",
+      "rf_mhz": 2600.55,
+      "spacing_khz": 30.0,
+      "pss": 21.7,
+      "sss": 6.5,
+      "sss_next": 3.1,
+      "pilots": 13.5,
+      "pilots_next": 3.7,
+      "blocks": 207,
+      "broadcast_channel_read": false
+     },
+     {
+      "cell": "5G 8",
+      "rf_mhz": 2600.55,
+      "spacing_khz": 30.0,
+      "pss": 21.6,
+      "sss": 7.0,
+      "sss_next": 3.6,
+      "pilots": 18.5,
+      "pilots_next": 2.6,
+      "blocks": 207,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.87
+     },
+     {
+      "cell": "5G 7",
+      "rf_mhz": 2600.55,
+      "spacing_khz": 30.0,
+      "pss": 20.6,
+      "sss": 6.2,
+      "sss_next": 3.1,
+      "pilots": 12.3,
+      "pilots_next": 2.3,
+      "blocks": 207,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.94
+     },
+     {
+      "cell": "5G 2",
+      "rf_mhz": 2600.55,
+      "spacing_khz": 30.0,
+      "pss": 15.8,
+      "sss": 6.4,
+      "sss_next": 3.5,
+      "pilots": 18.4,
+      "pilots_next": 6.8,
+      "blocks": 207,
+      "broadcast_channel_read": true,
+      "bits_that_agree": 0.94
+     }
+    ]
+   }
+  ]
+ }
+}
