@@ -81,8 +81,8 @@ All 104 `ebm_*.bin` images, in bytes. Two builds of each are bit-identical (`312
 | c6_starter_ram | L2 | 4976 | 4656 | 240 | 3104 | 8192 | 0 | 0 | 0 | 0 |
 | esp32_accel_suite_flash | L4 | 41024 | 22192 | 1968 | 32896 | 16384 | 1936 | 64 | 0 | 0 |
 | esp32_accel_suite_ram | L3 | 23120 | 21168 | 1872 | 32896 | 16384 | 0 | 0 | 0 | 0 |
-| esp32_dac_audio_flash | L4 | 24640 | 16656 | 1952 | 5408 | 16384 | 1936 | 64 | 0 | 0 |
-| esp32_dac_audio_ram | L3 | 18608 | 16656 | 1872 | 5408 | 16384 | 0 | 0 | 0 | 0 |
+| esp32_dac_audio_flash | L4 | 24640 | 16672 | 1952 | 5408 | 16384 | 1936 | 64 | 0 | 0 |
+| esp32_dac_audio_ram | L3 | 18624 | 16672 | 1872 | 5408 | 16384 | 0 | 0 | 0 | 0 |
 | esp32_instrument_flash | L4 | 24640 | 5536 | 752 | 7264 | 16384 | 1936 | 64 | 0 | 0 |
 | esp32_instrument_ram | L3 | 5792 | 5056 | 656 | 7264 | 16384 | 0 | 0 | 0 | 0 |
 | esp32_mcp_rpc_flash | L4 | 20544 | 12720 | 1616 | 11296 | 16384 | 1568 | 64 | 0 | 0 |
@@ -276,7 +276,7 @@ Electrical/GDMA verified with the build before the current one across `1,044` QS
 
 ## Classic `ESP32 LX6` 8-Bit `DAC1` + Level-2 ASM ISR (`dac_audio`)
 
-Verified from RAM and in two flash boots after a hard reset on a classic ESP32 board (`ESP32-D0WD-V3`, `160 MHz` PLL): `16 kHz` `3,996` ISR firings (`15,983.7 Hz` via `CCOUNT`, `0` underruns, `4,480` CPU1 SPSC samples, `512/512` live `RTC_IO_PAD_DAC1[26:19]` readbacks matching synth CRC `0x1d9c41f0`, `0` mismatches); `8 kHz` `999` firings (`7,991.8 Hz`, `0` underruns); fail-closed muted control (`512/512` strictly `0x80`, `mute_non_mid=0`, CRC `0x09a88306 != 0x1d9c41f0`); live `SAR ADC1 CH5` (`1,601..1,611` with weak internal `RUE|RDE` mid-rail bias); `I2C0` `112/112` NACKs (`0` timeouts); `EBM1` `593 B` + 1-bit CRC mutant rejected. Register readback verified; no oscilloscope/speaker check on `GPIO25`.
+Verified from RAM and in two flash boots after a hard reset on a classic ESP32 board (`ESP32-D0WD-V3`, `160 MHz` PLL): `16 kHz` `4,000` ISR firings (`15,999.6 Hz` via `CCOUNT`, which includes starting and stopping, `0` underruns, `4,512` CPU1 SPSC samples, `512/512` live `RTC_IO_PAD_DAC1[26:19]` readbacks matching synth CRC `0x1d9c41f0`, `0` mismatches); `8 kHz` `1,000` firings (`7,999.7 Hz`, `0` underruns); fail-closed muted control (`512/512` strictly `0x80`, `mute_non_mid=0`, CRC `0x09a88306 != 0x1d9c41f0`); live `SAR ADC1 CH5` (`1,601..1,614` with weak internal `RUE|RDE` mid-rail bias); `I2C0` `112/112` NACKs (`0` timeouts); `EBM1` `593 B` + 1-bit CRC mutant rejected. Register readback verified; no oscilloscope/speaker check on `GPIO25`.
 
 ## Simultaneous 3-Channel GDMA Stress & Other Verified Pillars
 
@@ -395,12 +395,12 @@ The images that `scripts/new_app.sh` and `make` give for `game_2d`, `gfx_display
 | `gfx_display`, S3 | `5f54d4dc916be6223d9015ad91d353b99baa6fe5f19173acd0e3a82916dc1fb1` | 30 | 516 to 536 pictures per second, 1.86 to 1.93 ms each. 0 errors, checksum `53b8d775` |
 | `synth_audio`, S3 | `14c4f5b9ce4afb7ddec7d3782dfef569c9524eabfc8d771c207c77c05f493512` | 60 | 1% of the CPU |
 | `synth_audio`, C3 | `080c837c8fcc85fb57c3fba0b82d9c6caee45db961a25e7d6840e7b4478879ee` | 60 | 2% of the CPU |
-| `synth_audio`, ESP32 | `8a1235fcae8501646a19911c7af956755b4d28d84a1bfcfe9cd87fdf8f4fa93c` | 90 | 3% of the CPU |
+| `synth_audio`, ESP32 | `f4c54fd6f33e144162b46f01360055fa16b6a254e4796d457dfc171008a802b0` | 90 | 3% of the CPU |
 
 * **Pictures:** they have 368 x 448 pixels and were only drawn. The checksum is that of the first picture, and plain C on a PC gives the same. The speeds leave out the first second, in which it is computed.
 * **Sound:** versions that also print the driver's counters ran on all three chips. No block came late on S3 and C3. On the classic ESP32, one sample was missing at the very start, and none of the 959,489 after it.
 * **Without a PC:** on S3 and C3 the programs were loaded with `esptool`, and the port stayed closed for 15 s. They went on, and the start-up text arrived complete once it was opened. They also went on when something opened the port for only 20 ms, but that can take the text away. In all these cases, the longest time between two blocks of sound was 7.987 ms, which is the length of one. A version of `gfx_display` with the largest possible number of errors also went on when the PC left after 3 s: at most 2.05 ms passed from one picture to the next.
-* **Rates:** S3 and C3 play 16,026 samples per second and not 16,000, as computed, so the notes are 3 cents too high. The classic ESP32 plays 15,984, so they are 2 cents too low. Its timer counts one step too many for each sample.
+* **Rates:** S3 and C3 play 16,026 samples per second and not 16,000, as computed, so the notes are 3 cents too high. The classic ESP32 plays 16,000. By the clock of the PC it was 16,000.4, because the crystal of this board is 23 ppm fast.
 
 ## Starting after a real power-up
 

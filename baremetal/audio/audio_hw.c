@@ -361,7 +361,8 @@ int ebm_dac_lx6_irq_start(u32 sample_rate_hz, ebm_spsc_u8_t *ring)
     EBM_REG(LX6_TG0 + 0x18u) = 0u;
     EBM_REG(LX6_TG0 + 0x1cu) = 0u;
     EBM_REG(LX6_TG0 + 0x20u) = 1u;
-    EBM_REG(LX6_TG0 + 0x10u) = period_ticks;
+    /* With a divider of 5, this timer starts over one step late. From 7 on it is exact, so irq_start() needs no correction. */
+    EBM_REG(LX6_TG0 + 0x10u) = period_ticks - 1u;
     EBM_REG(LX6_TG0 + 0x14u) = 0u;
     EBM_REG(LX6_TG0 + 0xa4u) = 1u;
 
