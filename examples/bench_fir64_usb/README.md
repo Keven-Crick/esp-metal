@@ -47,10 +47,10 @@ idf.py -C examples/bench_fir64_usb/esp_idf -B build/fir64/idf_serial build
 idf.py -C examples/bench_fir64_usb/esp_idf -B build/fir64/idf_otg -DBENCH_OTG=1 build
 ```
 
-**4. Test over USB Serial/JTAG.** These are 10 tests and take about 11 minutes. With `--quick`, each one takes 5 s instead of 60.
+**4. Test over USB Serial/JTAG.** These are 10 tests and take about 11 minutes. With `--quick`, each one takes 5 s instead of 60. First set `PORT` to the path of your ESP32-S3. `ls /dev/serial/by-id/` lists all boards, and yours is the one that appears when you plug it in.
 
 ```bash
-PORT=$(echo /dev/serial/by-id/*)    # on macOS: /dev/cu.usbmodem and a number
+PORT=/dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_AA:BB:CC:DD:EE:FF-if00    # on macOS: /dev/cu.usbmodem and a number
 python3 examples/bench_fir64_usb/verify.py "$PORT" build/fir64/esp_metal_serial.bin build/fir64/idf_serial/fir64_idf.bin
 ```
 
