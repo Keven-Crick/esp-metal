@@ -85,6 +85,23 @@ void ebm_pie_fir_q15(const i16 *x, const i16 *h, i16 *y, u32 n_out, u32 n_taps)
     ebm_c99_fir_q15(x, h, y, n_out, n_taps);
 }
 
+/* Here the table only holds the taps. */
+int ebm_pie_fir_prepare(void *table, const i16 *h, u32 n_taps)
+{
+    u32 *head = (u32 *)table;
+    i16 *taps = (i16 *)table + 2u;
+    if (!table || ((unsigned long)table & 15u) || !h || n_taps - 1u > 503u) return 0;
+    *head = n_taps;
+    for (u32 k = 0u; k < n_taps; ++k) taps[k] = h[k];
+    return 1;
+}
+
+void ebm_pie_fir_run(void *table, const i16 *x, i16 *y, u32 n_out)
+{
+    const u32 n_taps = table ? *(const u32 *)table : 0u;
+    if (n_taps) ebm_c99_fir_q15(x, (const i16 *)table + 2u, y, n_out, n_taps);
+}
+
 void ebm_pie_cmag2_i16(const i16 *iq, u32 *out_mag2, u32 n_pairs)
 {
     ebm_c99_cmag2_i16(iq, out_mag2, n_pairs);

@@ -385,7 +385,7 @@ WORKFLOW_GUIDES: tuple[GuideSpec, ...] = (
             "ESP32-S3 128-bit PIE SIMD guidelines:\n"
             "- Call ebm_pie_dsp_enable() once on each core before executing PIE instructions (dsp/pie_kernels.h).\n"
             "- Every PIE kernel has a bit-exact portable C99 reference (dsp/pie_kernels_c99.c, 0 LSB delta across ISAs). Align hot buffers to 16 bytes (__attribute__((aligned(16)))).\n"
-            "- Verified S3 240 MHz speedups vs plain C99 (-O2, L3/L4): 1024-sample dot product 29.4x (0.375 cyc/sample), Q15 window 23.8x (0.673 cyc/sample), 64-tap FIR 12.6x (0.917 cyc/tap), complex mag2 3.6x (2.21 cyc/sample), radix-2 Q15 FFT N=1024 7.9x (252.8 us).\n"
+            "- Verified S3 240 MHz speedups vs plain C99 (-O2, L3/L4): 1024-sample dot product 29.4x (0.376 cyc/sample), Q15 window 23.8x (0.673 cyc/sample), 64-tap FIR 59.6x (0.194 cyc/tap), complex mag2 3.6x (2.21 cyc/sample), radix-2 Q15 FFT N=1024 7.9x (252.8 us).\n"
             "- RGB565 graphics in internal SRAM: fill 900.94 MPix/s (7.68x), in-place bswap16 540.80 MPix/s (15.78x).\n"
             "- Full-frame OPI PSRAM buffers: direct multi-layer writes thrash the 32 KiB DCache (~49-52 FPS). Composite into a 16-row internal-SRAM strip and commit once per strip to reach 73.95 FPS (320x480) / 69.66 FPS (368x448) including DCache writeback."
         ),
@@ -912,19 +912,21 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
         ),
         more_signatures=(
             "void ebm_pie_dsp_enable(void)",
+            "int ebm_pie_fir_prepare(void *table, const i16 *h, u32 n_taps)",
+            "void ebm_pie_fir_run(void *table, const i16 *x, i16 *y, u32 n_out)",
             "void ebm_pie_window_q15(const i16 *in, const i16 *win, i16 *out, u32 n)",
             "void ebm_pie_cmag2_i16(const i16 *iq, u32 *out_mag2, u32 n_pairs)",
         ),
         quirk="ebm_pie_dsp_enable() once per core. y[i] = (sum of x[i+k] * h[k] + 16,384) >> 15, saturated. x holds n_out + n_taps - 1 samples: put the "
-        "last n_taps - 1 of each block before the next. Fast with h 16-byte aligned and 8-504 taps.",
+        "last n_taps - 1 of each block before the next. Above 64 taps, use ebm_pie_fir_run().",
         template="pie_stream",
         example="baremetal/apps/pie_dsp_bench_main.c",
         apps=("pie_dsp_bench", "rf_sense", "pie_stream"),
-        measured="S3: FIR 0.92 cycles per tap, dot product 0.38 per sample",
+        measured="S3, cycles per sample: FIR 11 with 64 taps, dot product 0.38",
         performance=(
-            "S3 at 240 MHz against plain C at -O2 (not against esp-dsp): dot product 29.4x (0.375 cycles per sample), window 23.8x (0.673), "
-            "64-tap FIR 12.6x (0.917 cycles per tap), squared magnitude 3.6x (2.21)",
-            "Beside Espressif's esp-dsp, 64-tap FIR on one core: 61.7 cycles per sample here, 84.4 with one call of esp-dsp, and 60.7 with esp-dsp tuned well. "
+            "S3 at 240 MHz against plain C at -O2 (not against esp-dsp): dot product 29.4x (0.376 cycles per sample), window 23.8x (0.673), "
+            "64-tap FIR 59.6x (0.194 cycles per tap), squared magnitude 3.6x (2.21)",
+            "Beside Espressif's esp-dsp, 64-tap FIR on one core: 11.2 cycles per sample here with ebm_pie_fir_run(), 84.4 with one call of esp-dsp, and 60.7 with esp-dsp tuned well. "
             "examples/bench_fir64_usb compares them on a board",
         ),
         notes=(

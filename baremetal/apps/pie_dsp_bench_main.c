@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT OR Apache-2.0 */
 /* ESP32-S3 Zero-SDK Xtensa PIE 128-Bit SIMD DSP Kernels A/B Silicon Benchmark App:
  *   1. ebm_pie_dot_i16    vs ebm_c99_dot_i16    (exact i64 inner product, ACCX chunked)
- *   2. ebm_pie_fir_q15    vs ebm_c99_fir_q15    (Q15 FIR filter, ACCX + rounding + sat16)
+ *   2. ebm_pie_fir_q15    vs ebm_c99_fir_q15    (Q15 FIR filter, 8 results at once, QACC + rounding + sat16)
  *   3. ebm_pie_cmag2_i16  vs ebm_c99_cmag2_i16  (exact u32 I^2 + Q^2 for FFT bins)
  *   4. ebm_pie_window_q15 vs ebm_c99_window_q15 (Q15 Hann/window multiply-shift + sat16)
  *
@@ -32,6 +32,14 @@ static i16 g_fir_x[FIR_NOUT + FIR_NTAPS + 32u] ALIGN16;
 static i16 g_fir_h[FIR_NTAPS] ALIGN16;
 static i16 g_fir_y_c99[FIR_NOUT] ALIGN16;
 static i16 g_fir_y_pie[FIR_NOUT] ALIGN16;
+
+#define CASE_TAPS 504u
+#define CASE_OUT   64u
+static i16 g_case_x[8u + CASE_OUT + CASE_TAPS + 8u] ALIGN16;
+static i16 g_case_h[8u + CASE_TAPS] ALIGN16;
+static i16 g_case_y[8u + CASE_OUT + CASE_TAPS + 16u] ALIGN16;
+static i16 g_case_want[CASE_OUT] ALIGN16, g_case_other[CASE_OUT + 8u] ALIGN16;
+static u32 g_fir_table[(EBM_PIE_FIR_TABLE(CASE_TAPS) + 64u) / 4u] ALIGN16;
 
 static i16 g_iq[CMAG_PAIRS * 2u] ALIGN16;
 static u32 g_mag2_c99[CMAG_PAIRS] ALIGN16;
@@ -166,6 +174,97 @@ static void build_sym_fir_q15(i16 *h, u32 n_taps)
     }
 }
 
+/* Each case runs both ways to call the filter. The results have to be those of the plain version, and nothing around them
+ * may change. A table has already filtered another block, with x and y shifted against each other in another way: no call
+ * may leave anything behind in it. */
+#define GUARD ((i16)0x5a5a)
+static u32 g_fir_cases, g_fir_wrong;
+
+static u32 fir_differs(u32 n_out, u32 n_taps, u32 ax, u32 ah, u32 ay, int in_place, int with_table)
+{
+    const u32 n_in = n_out + n_taps - 1u, kept = in_place ? n_in : n_out;
+    const i16 *x = g_case_x + ax, *h = g_case_h + ah;
+    i16 *y = g_case_y + ay;
+    u32 bad = 0u;
+    for (u32 i = 0u; i < sizeof g_case_y / 2u; ++i) g_case_y[i] = GUARD;
+    if (in_place) for (u32 i = 0u; i < n_in; ++i) y[i] = x[i];
+    if (with_table) {
+        u32 *end = g_fir_table + EBM_PIE_FIR_TABLE(n_taps) / 4u;
+        for (u32 i = 0u; i < 16u; ++i) end[i] = 0x5a5a5a5au;
+        bad += ebm_pie_fir_prepare(g_fir_table, h, n_taps) != 1;
+        ebm_pie_fir_run(g_fir_table, x, g_case_other + ((ay + 3u) & 7u), n_out);
+        ebm_pie_fir_run(g_fir_table, in_place ? y : x, y, n_out);
+        for (u32 i = 0u; i < 16u; ++i) bad += end[i] != 0x5a5a5a5au;
+    } else {
+        ebm_pie_fir_q15(in_place ? y : x, h, y, n_out, n_taps);
+    }
+    bad += diff_i16(y, g_case_want, n_out);
+    for (u32 i = n_out; i < kept; ++i) bad += y[i] != x[i];
+    for (u32 i = 0u; i < ay; ++i) bad += g_case_y[i] != GUARD;
+    for (u32 i = ay + kept; i < sizeof g_case_y / 2u; ++i) bad += g_case_y[i] != GUARD;
+    return bad;
+}
+
+static void fir_case(u32 n_out, u32 n_taps, u32 ax, u32 ah, u32 ay, int in_place)
+{
+    ebm_c99_fir_q15(g_case_x + ax, g_case_h + ah, g_case_want, n_out, n_taps);
+    ++g_fir_cases;
+    g_fir_wrong += fir_differs(n_out, n_taps, ax, ah, ay, in_place, 0) || fir_differs(n_out, n_taps, ax, ah, ay, in_place, 1);
+}
+
+static void fir_sweep(void)
+{
+    static const i16 most[] = { -32768, 32767, 0 }; /* 0: both by turns */
+    for (u32 i = 0u; i < sizeof g_case_x / 2u; ++i) g_case_x[i] = next_i16();
+    for (u32 i = 0u; i < sizeof g_case_h / 2u; ++i) g_case_h[i] = next_i16();
+    /* every number of taps */
+    for (u32 t = 1u; t <= CASE_TAPS; ++t) {
+        const u32 r = next_u32();
+        fir_case(1u + (r & 63u), t, (r >> 6) & 7u, (r >> 9) & 7u, (r >> 12) & 7u, (int)(r >> 15 & 1u));
+    }
+    /* every alignment of x and y, with 1 to 24 results */
+    for (u32 a = 0u; a < 64u; ++a) for (u32 n = 1u; n <= 24u; ++n) {
+        const u32 r = next_u32();
+        fir_case(n, 1u + (r & 31u), a & 7u, (r >> 5) & 7u, a >> 3, (int)(r >> 8 & 1u));
+    }
+    /* the largest sums there are */
+    for (u32 c = 0u; c < 9u; ++c) {
+        for (u32 i = 0u; i < sizeof g_case_x / 2u; ++i) g_case_x[i] = most[c % 3u] ? most[c % 3u] : i & 1u ? 32767 : -32768;
+        for (u32 i = 0u; i < sizeof g_case_h / 2u; ++i) g_case_h[i] = most[c / 3u] ? most[c / 3u] : i & 1u ? 32767 : -32768;
+        fir_case(CASE_OUT, CASE_TAPS, c & 7u, 0u, 0u, 0);
+    }
+}
+
+/* How long one result takes with other numbers of taps, in blocks of 256: in plain C, with ebm_pie_fir_q15(), and with a
+ * table that is made only once. The buffers are those of the window test, which comes later. */
+static void fir_lengths(void)
+{
+    static const u16 taps[] = { 8u, 16u, 32u, 64u, 65u, 128u, 256u, 504u };
+    for (u32 i = 0u; i < WIN_N; ++i) g_win_in[i] = next_i16();
+    for (u32 i = 0u; i < sizeof taps / sizeof *taps; ++i) {
+        const u32 n = taps[i];
+        u32 took[3];
+        ebm_pie_fir_prepare(g_fir_table, g_case_h, n);
+        for (u32 way = 0u; way < 3u; ++way) {
+            const u32 t = cycles();
+            if (way == 0u) ebm_c99_fir_q15(g_win_in, g_case_h, g_win_c99, FIR_NOUT, n);
+            else if (way == 1u) ebm_pie_fir_q15(g_win_in, g_case_h, g_win_pie, FIR_NOUT, n);
+            else ebm_pie_fir_run(g_fir_table, g_win_in, g_win_pie, FIR_NOUT);
+            took[way] = cycles() - t;
+            if (way) g_fir_wrong += diff_i16(g_win_c99, g_win_pie, FIR_NOUT) != 0u;
+        }
+        text("FIR ");
+        number(n);
+        text(" taps, cycles per sample: c99=");
+        print_fixed3(ratio_x1000(took[0], FIR_NOUT));
+        text(" fir_q15=");
+        print_fixed3(ratio_x1000(took[1], FIR_NOUT));
+        text(" fir_run=");
+        print_fixed3(ratio_x1000(took[2], FIR_NOUT));
+        newline();
+    }
+}
+
 int main(void)
 {
     delay_us(30000u);
@@ -264,29 +363,9 @@ int main(void)
                           crc_bytes((const u8 *)g_fir_y_pie, FIR_NOUT * 2u) != fir_c99_crc) ? 1 : 0;
     g_fir_y_pie[127] = (i16)(g_fir_y_pie[127] ^ 1);
 
-    /* Edge tap counts (0, 1, 7, 8, 15, 31, 32, 48, 63, 64) + unaligned h + rail saturation */
-    static const u32 fir_taps_cases[] = { 0u, 1u, 7u, 8u, 15u, 31u, 32u, 48u, 63u, 64u };
-    int fir_edges_ok = 1;
-    for (u32 idx = 0u; idx < sizeof(fir_taps_cases) / sizeof(fir_taps_cases[0]); ++idx) {
-        u32 nt = fir_taps_cases[idx];
-        ebm_c99_fir_q15(g_fir_x, g_fir_h, g_fir_y_c99, 25u, nt);
-        ebm_pie_fir_q15(g_fir_x, g_fir_h, g_fir_y_pie, 25u, nt);
-        if (diff_i16(g_fir_y_c99, g_fir_y_pie, 25u) != 0u) fir_edges_ok = 0;
-    }
-    /* Unaligned h fallback */
-    ebm_c99_fir_q15(g_fir_x, g_fir_h + 1, g_fir_y_c99, 17u, 31u);
-    ebm_pie_fir_q15(g_fir_x, g_fir_h + 1, g_fir_y_pie, 17u, 31u);
-    if (diff_i16(g_fir_y_c99, g_fir_y_pie, 17u) != 0u) fir_edges_ok = 0;
-
-    /* Rail-to-rail positive & negative saturation + exact half-LSB rounding */
-    static i16 fir_sat_x[48] ALIGN16;
-    static i16 fir_sat_h[16] ALIGN16;
-    for (u32 i = 0u; i < 48u; ++i) fir_sat_x[i] = (i < 24u) ? (i16)-32768 : (i16)32767;
-    for (u32 i = 0u; i < 16u; ++i) fir_sat_h[i] = (i16)-32768;
-    ebm_c99_fir_q15(fir_sat_x, fir_sat_h, g_fir_y_c99, 32u, 16u);
-    ebm_pie_fir_q15(fir_sat_x, fir_sat_h, g_fir_y_pie, 32u, 16u);
-    int fir_rails_ok = (diff_i16(g_fir_y_c99, g_fir_y_pie, 32u) == 0u &&
-                        g_fir_y_pie[0] == 32767 && g_fir_y_pie[31] == -32768) ? 1 : 0;
+    fir_sweep();
+    fir_lengths();
+    int fir_edges_ok = g_fir_cases == 504u + 1536u + 9u && g_fir_wrong == 0u;
 
     /* Matched CCOUNT benchmark (256 outputs x 64 taps x 16 reps = 262,144 taps) */
     t0 = cycles();
@@ -303,19 +382,31 @@ int main(void)
     }
     u32 fir_pie_cyc = cycles() - t0;
 
+    /* the same with a table that is made only once */
+    ebm_pie_fir_prepare(g_fir_table, g_fir_h, FIR_NTAPS);
+    t0 = cycles();
+    for (u32 r = 0u; r < FIR_REPS; ++r) {
+        ebm_pie_fir_run(g_fir_table, g_fir_x, g_fir_y_pie, FIR_NOUT);
+        ebm_compiler_barrier();
+    }
+    u32 fir_run_cyc = cycles() - t0;
+
     int fir_ok = (fir_mism == 0u && fir_c99_crc == fir_pie_crc &&
-                  fir_neg_caught && fir_edges_ok && fir_rails_ok) ? 1 : 0;
+                  fir_neg_caught && fir_edges_ok && diff_i16(g_fir_y_c99, g_fir_y_pie, FIR_NOUT) == 0u) ? 1 : 0;
     line("fir_ok",          (u32)fir_ok);
     line("fir_mism",        fir_mism);
     line("fir_c99_crc",     fir_c99_crc);
     line("fir_pie_crc",     fir_pie_crc);
     line("fir_neg_caught",  (u32)fir_neg_caught);
     line("fir_edges_ok",    (u32)fir_edges_ok);
-    line("fir_rails_ok",    (u32)fir_rails_ok);
+    line("fir_cases",       g_fir_cases);
+    line("fir_wrong",       g_fir_wrong);
     line("fir_c99_cyc",     fir_c99_cyc);
     line("fir_pie_cyc",     fir_pie_cyc);
+    line("fir_run_cyc",     fir_run_cyc);
     line("fir_sp_x1000",    ratio_x1000(fir_c99_cyc, fir_pie_cyc));
     log_bench_summary("fir_q15", "tap", fir_c99_cyc, fir_pie_cyc, FIR_NOUT * FIR_NTAPS * FIR_REPS);
+    log_bench_summary("fir_run", "tap", fir_c99_cyc, fir_run_cyc, FIR_NOUT * FIR_NTAPS * FIR_REPS);
 
     /* ==================== 3. COMPLEX MAG^2 (ebm_pie_cmag2_i16) ==================== */
     g_rng = 0x31415926u;

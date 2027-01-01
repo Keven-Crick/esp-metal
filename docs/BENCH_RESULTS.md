@@ -122,8 +122,8 @@ All 104 `ebm_*.bin` images, in bytes. Two builds of each are bit-identical (`312
 | s3_mcp_rpc_flash | L4 | 20544 | 14720 | 1536 | 29856 | 16384 | 2912 | 64 | 0 | 0 |
 | s3_mcp_rpc_ram | L3 | 15456 | 14016 | 1360 | 29856 | 16384 | 0 | 0 | 0 | 0 |
 | s3_otg_stream_ram | L3 | 9696 | 9408 | 208 | 26240 | 16384 | 0 | 0 | 0 | 0 |
-| s3_pie_dsp_bench_flash | L4 | 28736 | 10992 | 1504 | 23648 | 16384 | 3840 | 64 | 0 | 0 |
-| s3_pie_dsp_bench_ram | L3 | 11600 | 10192 | 1328 | 23648 | 16384 | 0 | 0 | 0 | 0 |
+| s3_pie_dsp_bench_flash | L4 | 28736 | 13280 | 1584 | 35728 | 16384 | 3840 | 64 | 0 | 0 |
+| s3_pie_dsp_bench_ram | L3 | 13952 | 12480 | 1392 | 35728 | 16384 | 0 | 0 | 0 | 0 |
 | s3_rf_sense_flash | L4 | 28736 | 17504 | 2496 | 14368 | 16384 | 3840 | 64 | 0 | 0 |
 | s3_rf_sense_ram | L3 | 19104 | 16704 | 2320 | 14368 | 16384 | 0 | 0 | 0 | 0 |
 | s3_rx_timing_flash | L4 | 28736 | 20592 | 1184 | 3104 | 16384 | 3840 | 64 | 0 | 0 |
@@ -318,34 +318,53 @@ One XIAO ESP32-S3 at 240 MHz. One RAM run and two flash boots after a hard reset
 
 | Kernel | Plain C | Vector instructions | Speedup |
 |---|---:|---:|---:|
-| Dot product of 1,024 samples | 11.04 cycles per sample | 0.375 | `29.4x` |
-| FIR filter, 64 taps, 256 outputs | 11.59 cycles per tap | 0.917 | `12.6x` |
+| Dot product of 1,024 samples | 11.04 cycles per sample | 0.376 | `29.4x` |
+| FIR filter, 64 taps, 256 outputs | 11.59 cycles per tap | 0.194 | `59.6x` |
 | Squared magnitude of 512 complex samples | 8.05 cycles per sample | 2.21 | `3.6x` |
 | Window over 1,024 samples | 16.03 cycles per sample | 0.673 | `23.8x` |
 
-Both versions give the same results bit for bit, also at the limits of the number range, and a changed input value is noticed. "Plain C" is the reference in `dsp/pie_kernels_c99.c`, built with `-O2` into the same image. Espressif's esp-dsp library is about as fast with the FIR filter, [if it is tuned well](#a-filter-and-usb-for-60-s-beside-esp-idf-l3).
+Both versions give the same results bit for bit, also at the limits of the number range, and a changed input value is noticed. "Plain C" is the reference in `dsp/pie_kernels_c99.c`, built with `-O2` into the same image.
+
+**The FIR filter with other lengths,** in cycles per sample, for blocks of 256:
+
+| Taps | Plain C | `ebm_pie_fir_q15()` | `ebm_pie_fir_run()`, with a table that is made once |
+|---:|---:|---:|---:|
+| 8 | 123.6 | 3.94 | 3.41 |
+| 16 | 211.8 | 5.16 | 4.54 |
+| 32 | 388.0 | 7.60 | 6.79 |
+| 64 | 740.1 | 12.47 | 11.29 |
+| 65 | 750.9 | 79.2 | 11.29 |
+| 128 | 1,444 | 76.1 | 21.2 |
+| 256 | 2,852 | 107.6 | 39.2 |
+| 504 | 5,580 | 167.1 | 73.9 |
+
+With 64 taps, it is [about 5.4 times as fast as Espressif's esp-dsp](#a-filter-and-usb-for-60-s-beside-esp-idf-l3), even if that is tuned well. Above 64 taps, `ebm_pie_fir_q15()` still computes one result at a time. [How to use both](TOOLKIT_GUIDE.md#9-vector-dsp-kernels-on-the-esp32-s3-dsppie_kernelsh-apppie_dsp_bench)
+
+The same program also runs the filter 2,049 times with random and extreme values: 1 to 504 taps, blocks of 1 to 64 results, buffers at every even address, and results written over the input. Each time, it gave exactly the results of plain C and changed nothing beside them.
 
 ## A filter and USB for 60 s, beside ESP-IDF (L3)
 
 Two programs make the same 16-bit samples, filter them with the same 64 taps and send every result to the PC for 60 s. One uses esp-metal, the other ESP-IDF with esp-dsp 1.8.2 and `esp_tinyusb` 3.0.1. To test USB alone, they also sent the samples without the filter. **[Both programs are in this repository, with the steps to run them yourself](../examples/bench_fir64_usb/).**
 
-**The PC calculated every sample again, and none was wrong or missing:** not in the 12 recordings with the filter (302,589,952 samples), and not in the 12 of USB alone (302,628,864 samples).
+**The PC calculated every sample again, and none was wrong or missing:** not in the 12 recordings with the filter (302,567,424 samples), and not in the 12 of USB alone (302,540,800 samples).
 
-**If ESP-IDF is tuned well, esp-metal is about even with it.** Each speed is the mean of two passes:
+**With ESP-IDF tuned well, the filter of esp-metal is still about 5.4 times as fast as esp-dsp, and both are about even over USB.** Each speed is the mean of two passes:
 
 | | esp-metal | ESP-IDF, tuned | ESP-IDF, usual way |
 |---|---:|---:|---:|
-| Filter alone on one core, cycles per sample | 61.7 | 60.7 | 84.4 |
-| Filter alone on both cores | 31.5 | 32.1 | 44.2 |
-| Filter and USB Serial/JTAG, samples per second | 467,767 | 452,699 with its own driver, 467,537 with an interrupt of our own | 126,761 |
-| Filter and USB OTG, samples per second | 507,044 | 477,220 with TinyUSB | not measured |
-| Time left on the core that filters | 82 to 84% | 84% | 89%, with a quarter of the samples |
+| Filter alone on one core, cycles per sample | 11.2 | 60.7 | 84.4 |
+| Filter alone on both cores | 5.5 | 32.1 | 44.2 |
+| Filter and USB Serial/JTAG, samples per second | 467,868 | 452,286 with its own driver, 467,690 with an interrupt of our own | 126,738 |
+| Filter and USB OTG, samples per second | 507,043 | 477,219 with TinyUSB | not measured |
+| Time left on the core that filters | 93% | 84% | 89%, with a quarter of the samples |
 | Time left on the core that sends, Serial/JTAG | 93% | 52% with its own driver, 91% with our interrupt | 94% |
-| Time left on the core that sends, OTG | 81% | 99% | not measured |
-| Image, Serial/JTAG and OTG | 12,672 and 16,208 bytes | 82,144 and 103,456 bytes | in the same image |
-| RAM with stacks and heap, Serial/JTAG and OTG | 80 and 92 KB | about 165 and 190 KB | about 166 KB |
-| Build from scratch, and after a change in one file | 1.1 and 1.2 s | 32 and 3.2 s | in the same build |
+| Time left on the core that sends, OTG | 80% | 99% | not measured |
+| Image, Serial/JTAG and OTG | 13,872 and 17,424 bytes | 82,144 and 103,456 bytes | in the same image |
+| RAM with stacks and heap, Serial/JTAG and OTG | 79 and 90 KB | about 165 and 190 KB | about 166 KB |
+| Build from scratch, and after a change in one file | 1.1 and 1.1 s | 31 and 3.2 s | in the same build |
 
+* **The filter of esp-metal works on eight results at once,** and esp-dsp on one. For that, it needs a table of 1,440 bytes for each core. This compares two filters, not two SDKs: the same method would also work in a program with ESP-IDF. Our file cannot simply be linked into one, though, because its functions are called in another way (CALL0).
+* **USB is the limit here, not the filter.** That is why both programs send about as many samples. The faster filter leaves more time on its core.
 * **"Time left" means more with ESP-IDF.** Other tasks can use it right away. In esp-metal the core waits in a loop, and your program has to do its other work there by itself. TinyUSB leaves 99%, because DMA moves its data.
 * **The usual way** is one call of esp-dsp and ESP-IDF's own USB driver with a large buffer. One thing in it is not usual: its data is already in the better place in memory. With ordinary static arrays, an earlier build needed 114 cycles per sample.
 * **The version of ESP-IDF:** v6.2 had not been released when we measured. This was a development version from July 2026, commit `25fe69f9`. The release v6.1.1 was just as fast in 7 tests of 5 s over Serial/JTAG.
@@ -354,12 +373,12 @@ Two programs make the same 16-bit samples, filter them with the same 64 taps and
 
 **Four changes made ESP-IDF that fast:** 16 filters in turns, a block of memory for each core, a transmit buffer of 61 bytes, and 8 KB at a time for TinyUSB. [What each of them does, and where it is in the code](../examples/bench_fir64_usb/README.md#what-makes-esp-idf-fast)
 
-**An earlier series** with esp-metal v0.2.0, and other builds of both programs, came within 1.5% of each of these speeds. There too, every sample was right: 302,567,424 in 12 recordings with the filter, and 302,605,312 in 12 of USB alone. It also ran on a second board of the same kind, on the same PC. Only OTG was a bit slower there, with 1,012 instead of 1,024 KB per second.
+**Two earlier series,** one of them with esp-metal v0.2.0, came within 1.5% of each speed of ESP-IDF and of USB. esp-metal still had its old filter there, with about 62 cycles per sample on one core and 31.5 on both. There too, every sample was right: 605,157,376 in 24 recordings with the filter, and 605,234,176 in 24 of USB alone. The series with v0.2.0 also ran on a second board of the same kind, on the same PC. Only OTG was a bit slower there, with 1,012 instead of 1,024 KB per second.
 
 What this does not show:
 
 * **Other boards and PCs.** It was one XIAO ESP32-S3 at 240 MHz on one Linux PC with an AMD 500 series USB controller. Elsewhere, ESP-IDF's driver [can lose less or nothing](USB_THROUGHPUT.md#is-63-bytes-ever-slower).
-* **A live signal.** The samples come from a generator that can wait. In the earlier series, over Serial/JTAG, this PC once did not collect anything for 71 ms. Nothing was lost, but an ADC at the same rate would have needed a buffer of 66 KB.
+* **A live signal.** The samples come from a generator that can wait. In the series with v0.2.0, over Serial/JTAG, this PC once did not collect anything for 71 ms. Nothing was lost, but an ADC at the same rate would have needed a buffer of 66 KB.
 * **Differences of 1 to 3%.** From one build to the next, the filter with esp-dsp moved by 4%, depending on where the code ended up.
 * **What the compilers add.** Each side had its own, GCC 14.4.0 and 16.1.0, both with `-O2`.
 
@@ -367,8 +386,8 @@ These are the images that ran. Built with the steps in the example, they come ou
 
 | Image | SHA-256 |
 |---|---|
-| esp-metal, USB Serial/JTAG | `e221ababa005848bc6121e80c67635bf8cd8b731fdcdade20b3fcb06b137ef30` |
-| esp-metal, USB OTG | `23d26ca43e6d0aedf35935b1c59e9cebdb1d0e94a61c1ac2d34e78e0e4b4785a` |
+| esp-metal, USB Serial/JTAG | `0c2a22c53bb406b39013d9f897e611bb797ae3157e16e9d36fb39f586cc6ffb0` |
+| esp-metal, USB OTG | `29c535a6288a52e2ae4a94a302941c877420f39ba5ba50fcbf57dfe9d1a58b0a` |
 | ESP-IDF, USB Serial/JTAG | `b11e5746c20699b4a1d0d0018663e7b85d060cb8c56bfa7a92822fcb006f4733` |
 | ESP-IDF, USB OTG | `1a4e102cffeb0de1ef287638e466c8f3c40a5ddb9a30d55297c8cb7e35c4a1e0` |
 

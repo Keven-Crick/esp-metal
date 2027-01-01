@@ -48,7 +48,7 @@ You and your agent can start from the answer:
 
 There is no Wi-Fi or Bluetooth stack here. If your project needs one, take one of the other three.
 
-**How fast is it beside ESP-IDF?** In our test with a filter and USB for 60 s, about even, if ESP-IDF is tuned well. esp-metal needed less memory and built faster. [Results and limits](docs/BENCH_RESULTS.md#a-filter-and-usb-for-60-s-beside-esp-idf-l3), [both programs to run yourself](examples/bench_fir64_usb/)
+**How fast is it beside ESP-IDF?** In our test on an ESP32-S3, with ESP-IDF tuned well, the filter of esp-metal was still about 5.4 times as fast as Espressif's esp-dsp, and both were about even over USB. esp-metal needed less memory and built faster. [Results and limits](docs/BENCH_RESULTS.md#a-filter-and-usb-for-60-s-beside-esp-idf-l3), [both programs to run yourself](examples/bench_fir64_usb/)
 
 **Together with an agent:** it writes your program, and esp-metal gives it parts, the traps of each chip, and tools for a real board. [Hardwire](https://github.com/Keven-Crick/hardwire), a project of its own, plans the parts and the wiring if you like. Each works without the other.
 
@@ -79,7 +79,7 @@ GPIO, I2C, SPI, a second serial port, timers and pins that call your function, a
 | Game scene, drawn in internal RAM | **212.04 per second** | ESP32-S3, 368 x 448, drawing only, no screen ¹ |
 | Full frames, double-buffered in PSRAM | **69.66 to 73.95 FPS** | ESP32-S3, 368 x 448 and 320 x 480, no screen |
 | Display bus, QSPI at 80 MHz | **119.60 FPS** | ESP32-S3, 368 x 448 to a CO5300 panel, 39.4 MB/s. The bus was measured, not the picture ¹ |
-| SIMD dot product | **640 million samples/s** | ESP32-S3, 29.4x plain C. A window is 23.8x and an FIR filter 12.6x as fast |
+| SIMD dot product | **640 million samples/s** | ESP32-S3, 29.4x plain C. A window is 23.8x and an FIR filter 59.6x as fast |
 | Two cores with `EBM_SRAM0` | **1.98x to 2.00x** | Classic ESP32 against one of its cores, in four jobs limited by fetching code |
 | Native USB-OTG | **1,024 kB/s** | ESP32-S3 to a Linux PC, from memory, 5 of 5 captures complete. Compressed, that is 1.83 million samples per second |
 | One ADC pin without a gap | **83,333 samples/s** | ESP32-S3, 10 minutes, 49,999,360 samples and none lost ¹ |

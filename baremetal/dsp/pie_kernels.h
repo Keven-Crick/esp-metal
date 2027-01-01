@@ -29,19 +29,29 @@ static inline void ebm_pie_dsp_enable(void)
 i64 ebm_c99_dot_i16(const i16 *a, const i16 *b, u32 n);
 i64 ebm_pie_dot_i16(const i16 *a, const i16 *b, u32 n);
 
-/* 2. General / symmetric Q15 FIR filter with +0.5 LSB rounding and Q15 saturation:
+/* 2. Q15 FIR filter for any taps, symmetric or not, with rounding and saturation:
  *      y[i] = sat16((16384 + sum_{k=0}^{n_taps-1} (i64)x[i + k] * (i64)h[k]) >> 15)
  *    for i in [0, n_out). x must hold at least (n_out + n_taps - 1) samples; h holds n_taps
  *    coefficients in delay-line order (identical to impulse response for symmetric linear-phase
  *    FIRs; for asymmetric impulse response b[], pass h[k] = b[n_taps - 1 - k]).
+ *    x, h and y can begin at any even address, and y can be the same buffer as x.
  *    The PIE path loads whole 16-byte words. If x does not begin or end on a 16-byte boundary, it also reads the other
  *    bytes of the word that holds the first or the last sample. They never change the result.
- *    PIE path handles all 8 halfword alignments of x[i] natively via EE.LD.128.USAR.IP +
- *    EE.VMULAS.S16.ACCX.LD.IP.QUP and finishes with EE.SRS.ACCX + CLAMPS when n_taps % 8 == 0.
- *    16-byte aligned h with 8 <= n_taps <= 504 takes the PIE path; all other cases use exact
- *    64-bit scalar arithmetic. Safe for in-place y == x. */
+ *    With at least 8 results and up to 64 taps, it computes eight results at once. For that it makes a table on the stack,
+ *    16 bytes for each tap and 480 more. Otherwise it computes one result at a time. That is fast for a 16-byte aligned h
+ *    with 8 to 504 taps. For blocks with more than 64 taps, take ebm_pie_fir_run(). */
 void ebm_c99_fir_q15(const i16 *x, const i16 *h, i16 *y, u32 n_out, u32 n_taps);
 void ebm_pie_fir_q15(const i16 *x, const i16 *h, i16 *y, u32 n_out, u32 n_taps);
+
+/*    The same filter with a table that you keep, for 1 to 504 taps. That is faster for short blocks and for more than 64 taps:
+ *      static u8 table[EBM_PIE_FIR_TABLE(128)] __attribute__((aligned(16)));
+ *      ebm_pie_fir_prepare(table, h, 128);    once. It returns 0 and does nothing if the table does not begin at 16 bytes,
+ *                                             or if there are not 1 to 504 taps
+ *      ebm_pie_fir_run(table, x, y, 256);     for each block, as above
+ *    Two cores need a table each. */
+#define EBM_PIE_FIR_TABLE(n_taps) (16u * ((n_taps) + 26u))
+int ebm_pie_fir_prepare(void *table, const i16 *h, u32 n_taps);
+void ebm_pie_fir_run(void *table, const i16 *x, i16 *y, u32 n_out);
 
 /* 3. Exact unsigned 32-bit complex magnitude-squared for interleaved {I, Q} FFT bins:
  *      out_mag2[k] = (u32)(I_k * I_k) + (u32)(Q_k * Q_k),   k in [0, n_pairs)

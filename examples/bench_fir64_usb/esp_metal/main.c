@@ -22,8 +22,13 @@
 #define SLOTS 16u /* frames between the cores */
 
 static bench_frame_t slot[SLOTS], report;
-static i16 x0[BENCH_PAST + BENCH_N] __attribute__((aligned(16))), x1[BENCH_PAST + BENCH_N] __attribute__((aligned(16)));
-static i16 y0[BENCH_N] __attribute__((aligned(16))), y1[BENCH_N] __attribute__((aligned(16)));
+/* What a core filters with. Each core has its own, in another 64 KB block of memory, because in the same one they would wait for each other. Core 0 has it here among the
+ * variables, and core 1 on its stack. */
+typedef struct {
+    i16 x[BENCH_PAST + BENCH_N] __attribute__((aligned(16))), y[BENCH_N] __attribute__((aligned(16)));
+    u8 table[EBM_PIE_FIR_TABLE(64u)] __attribute__((aligned(16)));
+} part_t;
+static part_t part0, *part1;
 static volatile u32 job, stop, made, sent; /* job: what core 1 has to do. It sets it back to 0 when that is done */
 static volatile u32 ready, go, done;
 static struct { u64 input, filter, seal, idle; u32 filter_max; } cost; /* of core 1, in CPU cycles */
@@ -31,7 +36,7 @@ static struct { u64 input, filter, seal, idle; u32 filter_max; } cost; /* of cor
 static u32 thousand(u64 cycles_) { return (u32)(cycles_ >> 10); } /* 1,024 cycles */
 
 /* The result needs the 63 samples before it. */
-static void filter(const i16 *x, i16 *y) { ebm_pie_fir_q15(x + BENCH_PAST - 63u, bench_taps, y, BENCH_N, 64u); }
+static void filter(part_t *p, i16 *y) { ebm_pie_fir_run(p->table, p->x + BENCH_PAST - 63u, y, BENCH_N); }
 
 /* ---- Core 1 ---- */
 
@@ -42,9 +47,9 @@ static void produce(u32 test)
         while (k - sent >= SLOTS) if (stop) return;
         bench_frame_t *f = &slot[k % SLOTS];
         const u32 t1 = cycles();
-        if (test == 'C') bench_input_with_past(x1, k); else bench_input(f->data, k * BENCH_N, BENCH_N);
+        if (test == 'C') bench_input_with_past(part1->x, k); else bench_input(f->data, k * BENCH_N, BENCH_N);
         const u32 t2 = cycles();
-        if (test == 'C') filter(x1, f->data);
+        if (test == 'C') filter(part1, f->data);
         const u32 t3 = cycles();
         bench_seal(f, k, BENCH_SAMPLES, t1);
         const u32 t4 = cycles();
@@ -62,11 +67,11 @@ static void produce(u32 test)
 static void second_half(void)
 {
     for (u32 r = 1u; r <= BENCH_ALONE / 2u; ++r) {
-        bench_input_with_past(x1, 2u * r - 1u);
+        bench_input_with_past(part1->x, 2u * r - 1u);
         ebm_memw();
         ready = r;
         while (go != r) {}
-        filter(x1, y1);
+        filter(part1, part1->y);
         ebm_memw();
         done = r;
     }
@@ -74,9 +79,12 @@ static void second_half(void)
 
 static void core1(void)
 {
+    part_t mine; /* 5.5 of the 8 KB. This function never returns, so core 0 can read the results there */
+    part1 = &mine;
     ebm_pie_dsp_enable();
+    ebm_pie_fir_prepare(mine.table, bench_taps, 64u);
     for (;;) {
-        while (!job) {}
+        while (!job) delay_us(1u); /* not without a pause: each look would hold up core 0, which has its data in the same block */
         if (job == 'D') second_half(); else produce(job);
         ebm_memw();
         job = 0u;
@@ -188,11 +196,11 @@ static void alone(void)
     u32 input = 0u, one = 0u, low = ~0u, high = 0u, seal = 0u, crc1 = 0u, both = 0u, crc2 = 0u;
     for (u32 k = 0u; k < BENCH_ALONE; ++k) {
         const u32 t0 = cycles();
-        bench_input_with_past(x0, k);
+        bench_input_with_past(part0.x, k);
         const u32 t1 = cycles();
-        filter(x0, y0);
+        filter(&part0, part0.y);
         const u32 t2 = cycles(), took = t2 - t1;
-        crc1 = bench_crc(crc1, y0, sizeof y0);
+        crc1 = bench_crc(crc1, part0.y, sizeof part0.y);
         seal += cycles() - t2;
         input += t1 - t0;
         one += took;
@@ -204,14 +212,14 @@ static void alone(void)
     ebm_memw();
     job = 'D';
     for (u32 r = 1u; r <= BENCH_ALONE / 2u; ++r) {
-        bench_input_with_past(x0, 2u * r - 2u);
+        bench_input_with_past(part0.x, 2u * r - 2u);
         while (ready != r) {}
         const u32 t = cycles();
         go = r;
-        filter(x0, y0);
+        filter(&part0, part0.y);
         while (done != r) {}
         both += cycles() - t;
-        crc2 = bench_crc(bench_crc(crc2, y0, sizeof y0), y1, sizeof y1);
+        crc2 = bench_crc(bench_crc(crc2, part0.y, sizeof part0.y), part1->y, sizeof part1->y);
         look_after_usb();
     }
     while (job) {}
@@ -242,6 +250,7 @@ int main(void)
 {
     ebm_pie_dsp_enable();
     bench_crc_init();
+    ebm_pie_fir_prepare(part0.table, bench_taps, 64u);
     const int two = ebm_cpu1_start(core1);
 #if defined(BENCH_OTG)
     delay_us(2000000u); /* esptool still has the port open when it starts this program */

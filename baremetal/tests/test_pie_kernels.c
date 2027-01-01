@@ -3,7 +3,7 @@
  * Covers edge lengths, NULL guards, rail-to-rail [-32768, +32767] extremes, 40-bit/32-bit
  * overflow & saturation boundaries, half-LSB rounding, in-place execution, and bit-exact
  * independent mathematical oracle verification (including software simulation of the exact
- * PIE 128-bit SIMD bias/XOR & ACCX chunking algorithms). */
+ * PIE 128-bit SIMD bias/XOR, ACCX chunking and eight-results-at-once FIR algorithms). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -148,6 +148,73 @@ static int test_dot(void)
         CHECK(ebm_pie_dot_i16(a, b, n) == c99);
         CHECK(model_pie_dot_chunked(a, b, n) == c99);
     }
+    return 0;
+}
+
+/* ebm_pie_fir_run() in plain C: the same table, the same passes, the same 40-bit sums. x and y begin at halfword `lane` and `y_lane` of a 16-byte word.
+ * It also checks what the assembly cannot: each word of x that is loaded holds a sample, and no window lies outside of the table. */
+static int model_fir(const i16 *x, u32 lane, const i16 *h, i16 *y, u32 y_lane, u32 n_out, u32 n_taps)
+{
+    const u32 windows = EBM_PIE_FIR_TABLE(n_taps) / 16u - 3u, n_in = n_out + n_taps - 1u;
+    static i16 w[504u + 23u][8];
+    CHECK(windows <= sizeof w / sizeof *w);
+    memset(w, 0, sizeof w);
+    for (u32 t = 0u; t < n_taps + 7u; ++t) for (u32 j = 0u; j < 8u; ++j) if (t >= j && t - j < n_taps) w[7u + t][j] = h[t - j];
+    for (u32 done = 0u; done < n_out;) {
+        u32 results = 8u - (y_lane + done) % 8u; /* up to the next 16 bytes of y */
+        if (results > n_out - done) results = n_out - done;
+        const u32 before = (lane + done) % 8u, vectors = (before + n_taps + results + 6u) / 8u;
+        i64 sum[8];
+        for (u32 j = 0u; j < 8u; ++j) sum[j] = 16384;
+        for (u32 v = 0u; v < vectors; ++v) {
+            const i32 at = (i32)(8u * v + done) - (i32)before; /* the first sample in this word */
+            CHECK(at + 7 >= 0 && at < (i32)n_in);
+            for (u32 k = 0u; k < 8u; ++k) {
+                const i32 m = at + (i32)k, sample = m >= 0 && m < (i32)n_in ? x[m] : 0x7777; /* somebody else's bytes */
+                const u32 t = 7u - before + 8u * v + k;
+                CHECK(t + 2u < windows); /* two are loaded ahead */
+                for (u32 j = 0u; j < 8u; ++j) {
+                    sum[j] += (i64)(sample * w[t][j]);
+                    if (j < results) CHECK(sum[j] < 549755813888LL && sum[j] >= -549755813888LL);
+                }
+            }
+        }
+        for (u32 j = 0u; j < results; ++j) {
+            i64 v = sum[j] >= 0 ? sum[j] / 32768 : -((-sum[j] + 32767) / 32768);
+            y[done + j] = (i16)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+        }
+        done += results;
+    }
+    return 0;
+}
+
+static int test_fir_table(void)
+{
+    static i16 x[8u + 64u + 504u], h[504], want[64], got[64];
+    static u32 table[EBM_PIE_FIR_TABLE(504u) / 4u + 1u] __attribute__((aligned(16)));
+    g_rng = 0x0badcafeu;
+    for (u32 round = 0u; round < 3u; ++round) {
+        for (u32 i = 0u; i < sizeof x / 2u; ++i) x[i] = round ? (i16)(round == 1u || (i & 1u) ? -32768 : 32767) : next_i16();
+        for (u32 i = 0u; i < 504u; ++i) h[i] = round ? (i16)-32768 : next_i16();
+        for (u32 t = 1u; t <= 504u; ++t) for (u32 k = 0u; k < 4u; ++k) {
+            const u32 r = next_u32(), n = 1u + (r & 63u);
+            ebm_c99_fir_q15(x, h, want, n, t);
+            CHECK(model_fir(x, (r >> 6) & 7u, h, got, (r >> 9) & 7u, n, t) == 0);
+            CHECK(memcmp(want, got, n * sizeof *got) == 0);
+            CHECK(ebm_pie_fir_prepare(table, h, t) == 1);
+            memset(got, 0x55, sizeof got);
+            ebm_pie_fir_run(table, x, got, n / 2u);
+            ebm_pie_fir_run(table, x + n / 2u, got + n / 2u, n - n / 2u);
+            CHECK(memcmp(want, got, n * sizeof *got) == 0);
+        }
+    }
+    /* what makes no sense changes nothing */
+    memset(table, 0, sizeof table);
+    got[0] = 77;
+    CHECK(ebm_pie_fir_prepare(NULL, h, 8u) == 0 && ebm_pie_fir_prepare(table, NULL, 8u) == 0 && ebm_pie_fir_prepare(table, h, 0u) == 0 && ebm_pie_fir_prepare(table, h, 505u) == 0 && ebm_pie_fir_prepare(table + 1, h, 8u) == 0);
+    ebm_pie_fir_run(NULL, x, got, 8u);
+    ebm_pie_fir_run(table, x, got, 8u); /* nobody has prepared it */
+    CHECK(got[0] == 77 && table[0] == 0u);
     return 0;
 }
 
@@ -353,6 +420,7 @@ int main(void)
     ebm_pie_dsp_enable();
     if (test_dot() != 0) return 1;
     if (test_fir() != 0) return 1;
+    if (test_fir_table() != 0) return 1;
     if (test_cmag2() != 0) return 1;
     if (test_window() != 0) return 1;
     printf("HOST_PIE_KERNELS_TESTS_OK\n");

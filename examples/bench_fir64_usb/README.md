@@ -3,7 +3,7 @@
 
 Two programs for the ESP32-S3 make the same samples, filter them with the same 64 taps and send every result to the PC for 60 s. One uses the drivers of this project. The other uses ESP-IDF with Espressif's filter library esp-dsp, first the usual way and then as fast as we could make it. [verify.py](verify.py) loads them, records what they send, and compares every sample with the one that it has computed itself.
 
-**On our board, esp-metal was about even with ESP-IDF, if that is tuned well.** [All results, and what they do not show](../../docs/BENCH_RESULTS.md#a-filter-and-usb-for-60-s-beside-esp-idf-l3)
+**On our board, with ESP-IDF tuned well, the filter of esp-metal was still about 5.4 times as fast as esp-dsp, and both were about even over USB.** [All results, and what they do not show](../../docs/BENCH_RESULTS.md#a-filter-and-usb-for-60-s-beside-esp-idf-l3)
 
 ## What you need
 
@@ -74,7 +74,7 @@ A letter starts each of them. `--only CV` picks some. `--save FOLDER` keeps the 
 |---|---|---|
 | **esp-metal** | | |
 | `D` | alone, on one core and on both | |
-| `C` | `ebm_pie_fir_q15()` | `ebm_usb_write()` |
+| `C` | `ebm_pie_fir_run()` | `ebm_usb_write()` |
 | `U` | none | the same |
 | **ESP-IDF, USB Serial/JTAG** | | |
 | `D` | alone: one call of esp-dsp, and 16 filters in turns | |
@@ -98,6 +98,10 @@ Without these four changes, it would look much worse:
 4. **USB OTG:** [sdkconfig.otg](esp_idf/sdkconfig.otg). TinyUSB moves 8 KB at a time with DMA. With 12, 16 and 32 KB it stopped right after the start.
 
 The other settings in [sdkconfig.defaults](esp_idf/sdkconfig.defaults) follow Espressif's guides for speed and size. If you know how to make it still faster, please [tell us](https://github.com/Keven-Crick/esp-metal/issues).
+
+## What makes the filter of esp-metal fast
+
+It works on eight results at once. Each instruction multiplies one sample by eight taps, adds the products to eight sums and loads the next eight taps. For that, it needs a table of the taps with 1,440 bytes for each core. The two tables are in different 64 KB blocks of memory, because in the same one the cores would wait for each other: `part_t` in [main.c](esp_metal/main.c). [How to use the filter in your own program](../../docs/TOOLKIT_GUIDE.md#9-vector-dsp-kernels-on-the-esp32-s3-dsppie_kernelsh-apppie_dsp_bench)
 
 ## What is computed
 

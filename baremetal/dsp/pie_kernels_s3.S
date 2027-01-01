@@ -119,7 +119,7 @@ ebm_pie_dot_i16:
 
 
 /* ============================================================================
- * 2. void ebm_pie_fir_q15(const i16 *x, const i16 *h, i16 *y, u32 n_out, u32 n_taps)
+ * 2a. The filter with one result at a time. ebm_pie_fir_q15() below takes it for fewer than 8 results or more than 64 taps.
  *      a2 = x, a3 = h, a4 = y, a5 = n_out, a6 = n_taps
  *
  * Computes y[i] = sat16((16384 + sum_{k=0}^{n_taps-1} x[i + k] * h[k]) >> 15).
@@ -137,9 +137,8 @@ ebm_pie_dot_i16:
  *   - Unaligned h, n_taps < 8, or n_taps > 504: exact 64-bit scalar fallback.
  * ============================================================================ */
     .balign 4
-    .global ebm_pie_fir_q15
-    .type ebm_pie_fir_q15,@function
-ebm_pie_fir_q15:
+    .type fir_one_by_one,@function
+fir_one_by_one:
     beqz    a2, .Lfir_early_ret
     beqz    a3, .Lfir_early_ret
     beqz    a4, .Lfir_early_ret
@@ -365,7 +364,7 @@ ebm_pie_fir_q15:
     l32i    a15, a1, 12
     addi    a1, a1, 16
     ret
-    .size ebm_pie_fir_q15, .-ebm_pie_fir_q15
+    .size fir_one_by_one, .-fir_one_by_one
 
 
 /* ============================================================================
@@ -564,4 +563,316 @@ ebm_pie_window_q15:
 .Lwin_ret:
     ret
     .size ebm_pie_window_q15, .-ebm_pie_window_q15
+
+/* ============================================================================
+ * 2b. The filter with eight results at once. In a section of its own, so that programs without it stay as they are.
+ *
+ * Result j of a pass is the sum of x[j + k] * h[k]. Sorted by samples instead of taps, sample x[t] goes into result j with
+ * the tap h[t - j]. So one instruction can work on eight results: it multiplies one sample by the window h[t], h[t - 1] ...
+ * h[t - 7]. EE.VSMULAS.S16.QACC.LD.INCP does that, adds the products to eight sums of 40 bits and loads another window, all
+ * in one cycle. For that, all n_taps + 7 windows have to be in memory, 16 bytes each. ebm_pie_fir_prepare() writes them.
+ *
+ * No sum can overflow: it is at most 504 * 2^30 + 2^14, which is less than 2^39.
+ *
+ * The table, EBM_PIE_FIR_TABLE(n_taps) bytes: 16,384 in each lane | room for eight results | n_taps and a count |
+ * 7 empty windows | n_taps + 7 windows | 9 empty ones
+ * ============================================================================ */
+    .section .text.ebm_pie_fir,"ax",@progbits
+    .align 4
+
+/* int ebm_pie_fir_prepare(void *table, const i16 *h, u32 n_taps): a2, a3, a4. 1 if it is done */
+    .global ebm_pie_fir_prepare
+    .type ebm_pie_fir_prepare,@function
+ebm_pie_fir_prepare:
+    mov     a7, a2
+    movi    a2, 0
+    beqz    a7, 2f
+    beqz    a3, 2f
+    extui   a5, a7, 0, 4
+    bnez    a5, 2f
+    addi    a5, a4, -1
+    movi    a6, 504
+    bgeu    a5, a6, 2f
+    mov     a2, a7
+    movi    a5, 1
+    slli    a5, a5, 14
+    s16i    a5, a2, 0
+    ee.vldbc.16 q4, a2
+    ee.vst.128.ip q4, a2, 32            /* 16,384 in each lane, for rounding */
+    s32i    a4, a2, 0
+    addi    a2, a2, 16
+    /* Window t has h[t], h[t - 1] ... h[t - 7] in its lanes, and 0 outside the filter. Seven empty ones come first. */
+    ee.zero.q q4
+    movi    a5, 7
+    loop    a5, 1f
+    ee.vst.128.ip q4, a2, 16
+1:  movi    a5, 14
+    wur.sar_byte a5
+    ee.vldbc.16.ip q5, a3, 2
+    addi    a5, a4, -1
+    loopnez a5, 1f
+    ee.src.q q4, q5, q4                 /* all taps one lane up, and h[t] into lane 0 */
+    ee.vldbc.16.ip q5, a3, 2
+    ee.vst.128.ip q4, a2, 16
+1:  ee.src.q q4, q5, q4
+    ee.vst.128.ip q4, a2, 16
+    ee.zero.q q5
+    movi    a5, 16                      /* the filter leaves the lanes, then nine empty ones */
+    loop    a5, 1f
+    ee.src.q q4, q5, q4
+    ee.vst.128.ip q4, a2, 16
+1:  movi    a2, 1
+2:  ret
+    .size ebm_pie_fir_prepare, .-ebm_pie_fir_prepare
+
+/* Eight samples, one lane of \x after the other. Each instruction multiplies one sample by a window of eight taps, adds the
+ * products to eight results, and loads the window after next. In between, \next gets the next eight samples.
+ * That load also multiplies q5 into ACCX, which nobody reads. EE.VLD.128.IP would do as well, but it has 3 bytes and this
+ * one 4. So each FIR_8 has 36 bytes, or 32 without \next, and a loop can begin at any of them without losing a cycle. */
+.macro FIR_8 x, next, step
+    ee.vsmulas.s16.qacc.ld.incp q0, a8, q0, \x, 0
+    ee.vsmulas.s16.qacc.ld.incp q1, a8, q1, \x, 1
+    ee.vsmulas.s16.qacc.ld.incp q0, a8, q0, \x, 2
+    ee.vsmulas.s16.qacc.ld.incp q1, a8, q1, \x, 3
+    ee.vsmulas.s16.qacc.ld.incp q0, a8, q0, \x, 4
+    ee.vsmulas.s16.qacc.ld.incp q1, a8, q1, \x, 5
+    .ifnb \step
+    ee.vmulas.s16.accx.ld.xp    \next, a10, \step, q5, q5
+    .else
+    .ifnb \next
+    ee.vmulas.s16.accx.ld.ip    \next, a10, 16, q5, q5
+    .endif
+    .endif
+    ee.vsmulas.s16.qacc.ld.incp q0, a8, q0, \x, 6
+    ee.vsmulas.s16.qacc.ld.incp q1, a8, q1, \x, 7
+.endm
+
+/* void ebm_pie_fir_run(void *table, const i16 *x, i16 *y, u32 n_out): a2 ... a5 */
+    .balign 4
+.Lat_last:  .word .Llast
+.Lat_end:   .word .Lend
+.Lat_odd:   .word .Lodd
+.Lat_even:  .word .Leven
+    .global ebm_pie_fir_run
+    .type ebm_pie_fir_run,@function
+ebm_pie_fir_run:
+    beqz    a2, 5f
+    beqz    a3, 5f
+    beqz    a4, 5f
+    beqz    a5, 5f
+    l32i    a6, a2, 32                  /* n_taps, or 0 in a table that nobody has prepared */
+    beqz    a6, 5f
+    addi    a1, a1, -16
+    s32i    a0, a1, 0
+    s32i    a12, a1, 4
+    s32i    a13, a1, 8
+    s32i    a14, a1, 12
+    ee.vld.128.ip q7, a2, 16            /* a2: room for eight results, from here on */
+    addi    a7, a2, 32 + 112            /* window 0 */
+    beqi    a6, 1, 3f
+
+    /* y has to begin at 16 bytes. Until then, and for the rest at the end, a pass gives 1 to 7 results. */
+    extui   a13, a4, 1, 3
+    beqz    a13, 1f
+    neg     a13, a13
+    extui   a13, a13, 0, 3
+    minu    a13, a13, a5
+    call0   .Lfew
+1:  srli    a14, a5, 3
+    beqz    a14, 2f
+    slli    a14, a14, 4
+    add     a12, a4, a14                /* the end of the results */
+    addi    a13, a6, 14
+    mov     a11, a4
+    call0   .Lpasses
+    mov     a4, a11
+    add     a3, a3, a14
+2:  extui   a13, a5, 0, 3
+    beqz    a13, 4f
+    call0   .Lfew
+    j       4f
+
+    /* With one tap, a pass can need a single vector of samples. The next one may not exist then, so this takes one pass
+     * at a time. */
+3:  movi    a13, 8
+    minu    a13, a13, a5
+    call0   .Lfew
+    bnez    a5, 3b
+
+4:  l32i    a0, a1, 0
+    l32i    a12, a1, 4
+    l32i    a13, a1, 8
+    l32i    a14, a1, 12
+    addi    a1, a1, 16
+5:  ret
+
+/* a13 results, 1 to 8. Moves x, y and n_out on. */
+    .balign 4
+.Lfew:
+    mov     a14, a0
+    sub     a5, a5, a13
+    mov     a11, a2
+    addi    a12, a2, 16
+    s32i    a13, a2, 20                 /* behind n_taps */
+    add     a13, a13, a6
+    addi    a13, a13, 6
+    call0   .Lpasses
+    l32i    a13, a2, 20
+    mov     a8, a2
+    loop    a13, 1f
+    l16si   a9, a8, 0
+    addi    a8, a8, 2
+    s16i    a9, a4, 0
+    addi    a4, a4, 2
+1:  addx2   a3, a13, a3
+    jx      a14
+
+/* a3: first sample, a11: where the results go, a12: their end, a13: n_taps + 6 + results per pass.
+ * Changes a8 ... a11, a13 and q0 ... q4. */
+    .balign 4
+.Lpasses:
+    addi    a1, a1, -32
+    s32i    a0, a1, 0
+    s32i    a5, a1, 4
+    s32i    a14, a1, 8
+    s32i    a15, a1, 12
+    extui   a8, a3, 1, 3                /* what lies before the first sample in its vector gets empty windows */
+    add     a14, a13, a8
+    srli    a14, a14, 3                 /* vectors of samples in a pass */
+    slli    a8, a8, 4
+    sub     a8, a7, a8
+    ee.vld.128.ip q0, a8, 16
+    ee.vld.128.ip q1, a8, 16
+    mov     a9, a8                      /* the third window */
+    sub     a0, a12, a11
+    srli    a0, a0, 4
+    addi    a0, a0, -1                  /* passes after the first */
+    movi    a15, 0
+    beqz    a0, 1f
+    slli    a15, a14, 7                 /* so that a pass ends by loading the first two windows for the next one */
+    add     a15, a15, a8
+    addi    a15, a15, -32
+    mov     a5, a15
+    ee.vst.128.ip q0, a5, 16
+    ee.vst.128.ip q1, a5, 16
+1:  s32i    a15, a1, 16
+
+    mov     a10, a3                     /* an even number of vectors begins with q3, an odd one with q2 */
+    ee.vld.128.ip q2, a10, 0
+    ee.vld.128.ip q3, a10, 0
+    ee.mov.s16.qacc q7
+    movi    a15, 15
+    addi    a5, a14, -1
+    beqz    a5, 1f                      /* with a single vector, the loads at the end get the same one again */
+    addi    a10, a10, 16
+1:  addi    a13, a5, -1
+    slli    a13, a13, 4
+    neg     a13, a13                    /* from the last vector back to the second one */
+    bgeui   a5, 10, 2f
+
+    /* Up to 10 vectors, which is always enough for 66 taps: the loop is a whole pass without any jump. It begins at the
+     * place from where as many vectors are left. */
+    addx8   a5, a5, a5
+    slli    a5, a5, 2                   /* 36 bytes for each but the last */
+    l32r    a14, .Lat_last
+    sub     a14, a14, a5
+    l32r    a5, .Lat_end
+    wsr.lbeg a14
+    wsr.lend a5
+    wsr.lcount a0
+    isync
+    jx      a14
+
+    /* More: first a loop over pairs of vectors, and a jump back at the end. */
+2:  addi    a5, a14, -10
+    srli    a5, a5, 1
+    bbci    a14, 0, 1f
+    l32r    a14, .Lat_odd
+    jx      a14
+1:  l32r    a14, .Lat_even
+    jx      a14
+
+    .balign 4
+.Lodd:
+    FIR_8   q2, q3
+    nop.n                               /* 5 bytes, so that the loop begins at 4 bytes as well */
+    nop
+.Leven:
+    loopnez a5, .Lten
+    FIR_8   q3, q2
+    FIR_8   q2, q3
+.Lten:
+    FIR_8   q3, q2
+    FIR_8   q2, q3
+    FIR_8   q3, q2
+    FIR_8   q2, q3
+    FIR_8   q3, q2
+    FIR_8   q2, q3
+    FIR_8   q3, q2
+    FIR_8   q2, q3
+    FIR_8   q3, q2, a13
+    .org    .Lten + 9 * 36              /* the way in counts on that */
+.Llast:
+    FIR_8   q2
+    mov     a8, a9
+    ee.srcmb.s16.qacc q4, a15, 0        /* eight sums, shifted by 15 and saturated */
+    ee.vld.128.ip q2, a10, 0            /* the second vector of this pass is the first one of the next */
+    ee.vld.128.ip q3, a10, 16
+    ee.mov.s16.qacc q7
+    ee.vst.128.ip q4, a11, 16
+.Lend:
+    beq     a11, a12, 1f
+    jx      a14
+
+1:  l32i    a8, a1, 16
+    beqz    a8, 1f
+    ee.zero.q q4                        /* the table as it was */
+    ee.vst.128.ip q4, a8, 16
+    ee.vst.128.ip q4, a8, 16
+1:  l32i    a0, a1, 0
+    l32i    a5, a1, 4
+    l32i    a14, a1, 8
+    l32i    a15, a1, 12
+    addi    a1, a1, 32
+    ret
+    .size ebm_pie_fir_run, .-ebm_pie_fir_run
+
+/* void ebm_pie_fir_q15(const i16 *x, const i16 *h, i16 *y, u32 n_out, u32 n_taps): a2 ... a6. With a table on the stack.
+ * With fewer than 8 results, the table can take longer than it saves. Above 64 taps, it would need too much of the stack. */
+    .balign 4
+    .global ebm_pie_fir_q15
+    .type ebm_pie_fir_q15,@function
+ebm_pie_fir_q15:
+    beqz    a2, 1f
+    beqz    a3, 1f
+    beqz    a4, 1f
+    bltui   a5, 8, fir_by_ones          /* no results, or only a few */
+    addi    a7, a6, -1
+    bgeui   a7, 64, fir_by_ones         /* more than 64 taps, or none */
+    addi    a1, a1, -32
+    s32i    a0, a1, 0
+    s32i    a2, a1, 4
+    s32i    a4, a1, 8
+    s32i    a5, a1, 12
+    s32i    a12, a1, 16
+    mov     a12, a1
+    addi    a7, a6, 26
+    slli    a7, a7, 4
+    sub     a1, a1, a7
+    mov     a2, a1
+    mov     a4, a6
+    call0   ebm_pie_fir_prepare
+    mov     a2, a1
+    l32i    a3, a12, 4
+    l32i    a4, a12, 8
+    l32i    a5, a12, 12
+    call0   ebm_pie_fir_run
+    mov     a1, a12
+    l32i    a0, a1, 0
+    l32i    a12, a1, 16
+    addi    a1, a1, 32
+1:  ret
+fir_by_ones:
+    j       fir_one_by_one
+    .size ebm_pie_fir_q15, .-ebm_pie_fir_q15
 #endif

@@ -313,7 +313,7 @@ def test_find_reusable_parts_for_real_questions() -> None:
         assert "No .c file to read" in answer["hint"] and "'project_dir'" in answer["hint"]
         assert set(re.search(r"new_app.sh \S+ --chip s3 --template starter --drivers ([\w,-]+);", answer["hint"])[1].split(",")) == got.keys()
         # The numbers that decide whether a part is fast enough are in the short card, too.
-        assert "83,333" in got["adc"]["measured"] and "0.92 cycles per tap" in got["pie-dsp"]["measured"] and "455,000" in got["capture-stream"]["measured"]
+        assert "83,333" in got["adc"]["measured"] and "FIR 11 with 64 taps" in got["pie-dsp"]["measured"] and "455,000" in got["capture-stream"]["measured"]
 
     # An agent pays for each answer, so the usual questions get short ones, in which tools are only names.
     for query in (

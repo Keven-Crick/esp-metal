@@ -109,14 +109,24 @@ Four building blocks that use the 128-bit vector instructions of the S3: dot pro
 ```c
 #include "pie_kernels.h"
 
-static i16 x[256 + 64 - 1], y[256];
-static i16 h[64] __attribute__((aligned(16)));
+static i16 x[256 + 64 - 1], h[64], y[256];
 
 ebm_pie_dsp_enable();                /* once on each core that uses them */
 ebm_pie_fir_q15(x, h, y, 256u, 64u); /* 256 outputs, 64 taps */
 ```
 
-They are [3.6 to 29 times faster](BENCH_RESULTS.md#vector-dsp-kernels-pie_dsp_bench-l3-and-l4) than the plain C versions. [pie_kernels.h](../baremetal/dsp/pie_kernels.h) says which alignment the fast path needs and what it reads.
+All four are [3.6 to 60 times as fast](BENCH_RESULTS.md#vector-dsp-kernels-pie_dsp_bench-l3-and-l4) as the plain C versions. [pie_kernels.h](../baremetal/dsp/pie_kernels.h) says which alignment the fast path needs and what it reads.
+
+**The filter works on eight results at once.** Each instruction multiplies one sample by eight taps and adds the products to eight sums. For that it needs a table of the taps. With up to 64 taps and at least 8 results, `ebm_pie_fir_q15()` makes it on the stack in each call, where it takes up to 1.5 KB. Otherwise it computes one result at a time, which takes longer. So make the table yourself if you have more taps or short blocks, or if both cores filter:
+
+```c
+static u8 table[EBM_PIE_FIR_TABLE(64)] __attribute__((aligned(16)));
+
+ebm_pie_fir_prepare(table, h, 64u); /* once */
+ebm_pie_fir_run(table, x, y, 256u); /* for each block */
+```
+
+**With both cores,** give each a table of its own, in another 64 KB block of memory. In the same block, the two wait for each other and take up to 1.7 times as long. With our linker script, variables begin at `0x3fca0000`, and both stacks are in the block from `0x3fcb0000`. So if all your variables fit into 64 KB, one table can be a variable, and the other one can be on the stack of the second core. [An example](../examples/bench_fir64_usb/esp_metal/main.c) does that.
 
 ## 10. Software Radio (`dsp/sdr_decim.h`, `APP=sdr_dsp_bench`)
 
