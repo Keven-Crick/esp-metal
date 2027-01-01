@@ -59,6 +59,7 @@ from mcp_catalog import (  # noqa: E402
     SERVER_INSTRUCTIONS,
     TOP_LEVEL_TOOLS,
     load_firmware_catalog_data,
+    new_app_command,
     query_firmware_catalog,
     resolve_tool,
     search_catalog,
@@ -1397,14 +1398,14 @@ class EspMcpServer:
         if others:
             return refuse(others[0], f"{others[0]} does not go together with project_dir", "Its Makefile names the chip and the folders. Give only project_dir and target.")
         safe = _SAFE_OUT_DIR_RE.fullmatch(given.removeprefix("~"))
-        folder = Path(os.path.realpath(self.repo_root / os.path.expanduser(given))) if safe else Path()
+        folder = Path(os.path.realpath(os.path.expanduser(given))) if safe else Path()
         if not safe or not _SAFE_OUT_DIR_RE.fullmatch(str(folder)):
             return refuse("project_dir", f"unsafe project_dir path: {given!r}", "make cannot work with spaces or special characters in a path.")
         if not re.search(r"^EBM_ROOT\b", _read_small_text(folder / "Makefile") or "", re.M):
             return refuse(
                 "project_dir",
                 f"no project of this kit in {folder}: a Makefile that sets EBM_ROOT is missing",
-                "Make one with: bash scripts/new_app.sh ../my-app --chip s3 --template starter. Relative paths start at the repository.",
+                f"Give the full path: a relative one starts where this server was started. Make a project with: {new_app_command('s3')}",
             )
 
         def images() -> dict[Path, int]:

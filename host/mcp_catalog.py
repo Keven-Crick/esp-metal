@@ -8,6 +8,7 @@ import argparse
 import difflib
 import json
 import math
+import os
 import re
 import sys
 from collections.abc import Callable
@@ -2024,7 +2025,7 @@ GATED_TOOLS: tuple[ToolSpec, ...] = (
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 4096,
-                    "description": "Instead of chip and app: a folder from scripts/new_app.sh, such as ../my-app. Runs its Makefile.",
+                    "description": "Instead of chip and app: a folder from scripts/new_app.sh, best as a full path. Runs its Makefile.",
                 },
             },
             ["target"],
@@ -2677,20 +2678,27 @@ def _from_baremetal(path: Path) -> str:
     return str(path.relative_to("baremetal")) if path.parts[0] == "baremetal" else f"../{path}"
 
 
-def _new_app_command(chip: str, template: str = "starter") -> str:
-    """The command that makes a project, or that builds a program where there is no template for the chip."""
-    if chip in TEMPLATE_CHIPS[template]:
-        return f"bash scripts/new_app.sh ../my-app --chip {chip} --template {template}"
-    return f"make -C baremetal CHIP={chip} APP=starter MAIN=/path/to/main.c OUT=/path/to/build"
+def _here(path: str) -> str:
+    """What an agent has to type for a file of this project. It works in the folder in which the server was started."""
+    if not (_REPO_ROOT / path).exists():  # uvx and pip leave the scripts out, so they have to come from a clone
+        return f"~/esp-metal/{path}"
+    return path if os.path.samefile(".", _REPO_ROOT) else str(_REPO_ROOT / path)
 
 
-def _how_to_build(chip: str) -> str:
-    steps = f"Build: {_new_app_command(chip)} EXTRA_SRC='...' EXTRA_INC='...'."
+def new_app_command(chip: str, template: str = "starter", drivers: list[str] | None = None) -> str:
+    """The command that makes a project with these drivers, or that builds a program where there is no template for the chip."""
+    if chip not in TEMPLATE_CHIPS[template]:
+        return f"make -C {_here('baremetal')} CHIP={chip} APP=starter MAIN=/path/to/main.c OUT=/path/to/build"
+    script = _here("scripts/new_app.sh")
+    clone = "git clone https://github.com/Keven-Crick/esp-metal ~/esp-metal; " if script.startswith("~") else ""
+    names = ",".join(name for name in drivers or [] if name != "core")  # the core is always there
+    return f"{clone}bash {script} ../my-app --chip {chip} --template {template}" + (f" --drivers {names}" if names else "")
+
+
+def _how_to_build(chip: str, drivers: list[str]) -> str:
+    steps = f"Build: {new_app_command(chip)} EXTRA_SRC='...' EXTRA_INC='...'."
     if chip in TEMPLATE_CHIPS["starter"]:
-        steps = (
-            f"{_new_app_command(chip)}; put extra_src and extra_inc into its Makefile; "
-            "run('firmware_build', {'project_dir': '../my-app', 'target': 'ram'})."
-        )
+        steps = f"{new_app_command(chip, drivers=drivers)}; run('firmware_build', {{'project_dir': '../my-app', 'target': 'ram'}})."
     return f"No .c file to read. {steps}"
 
 
@@ -2751,7 +2759,7 @@ def _capability_card(c: CapabilitySpec, chips: list[str], full: bool) -> dict[st
             "more_limits": list(c.notes),
             "measured": list(c.performance),
             "example": _with_sizes(c.example),
-            "template": _new_app_command(template, c.template) if template and ready else "",
+            "template": new_app_command(template, c.template) if template and ready else "",
             "doc_ref": c.doc_ref,
         }
     return {key: value for key, value in card.items() if value}
@@ -2776,7 +2784,7 @@ def _chip_card(chip: str, full: bool) -> dict[str, Any]:
         "not_on_this_chip": [c.id for c in CAPABILITIES if c.chips and chip not in c.chips],
     }
     if full:
-        card |= {"name": p.name, "cpu": p.cpu, "tested_on": p.tested_on, "new_program": _new_app_command(chip), "doc_ref": p.doc_ref}
+        card |= {"name": p.name, "cpu": p.cpu, "tested_on": p.tested_on, "new_program": new_app_command(chip), "doc_ref": p.doc_ref}
     return {key: value for key, value in card.items() if value}
 
 
@@ -2869,10 +2877,10 @@ def _search_parts(raw_query: str, prefixes: dict[str, list[str]], category: str,
         together = compose(chip, [*pool, *elsewhere] if len(names) > 1 else _without_stand_ins(pool), either=[{c.id for c in pool}] if alternatives else either)
         together["warnings"] = unclear + together["warnings"]
         if together["drivers"] or together["conflicts"]:
+            hints.append(_how_to_build(chip, together["drivers"]) if together["ok"] else "These parts need the same hardware: see compose.conflicts.")
             if together["drivers"] == [c.id for c in pool]:
                 del together["drivers"]  # that is all of them
             found["compose"] = {key: value for key, value in together.items() if value or key == "ok"}
-            hints.append(_how_to_build(chip) if together["ok"] else "These parts need the same hardware: see compose.conflicts.")
     if "compose" not in found:
         hints += unclear
     if more:

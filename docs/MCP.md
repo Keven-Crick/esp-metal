@@ -24,6 +24,16 @@ Pass `"--port", "/dev/serial/by-id/..."` in `args` only if you want a fixed defa
 - **Codex CLI (`~/.codex/config.toml`):** `[mcp_servers.esp-metal]` with `command = "python3"` and `args = ["-B", "/path/to/esp-metal/host/mcp_server.py"]`
 - **Generic stdio MCP clients:** point the stdio transport at `python3 -B host/mcp_server.py`
 
+**Without a checkout,** [uv](https://docs.astral.sh/uv/) gets the server and starts it:
+
+```sh
+claude mcp add esp-metal -- uvx --with 'esptool>=5,<6' --from git+https://github.com/Keven-Crick/esp-metal esp-metal-mcp
+```
+
+In other clients, `command` is `uvx`, and the rest goes into `args`. This has all drivers and the list of tested images, but no templates. So if you want a program of your own, `find()` tells your agent to clone this project first.
+
+Either way, building needs GNU Make and Espressif's compiler on the `PATH`. Loading needs esptool 5 in the Python that runs the server: `--with` adds it here, and in a checkout you install it yourself. [doctor.py](../scripts/doctor.py) says what is missing.
+
 ## Static 3-Tool `tools/list` (`find` + `run` + `board_status`)
 
 To avoid `tools/list` token bloat and preserve warm LLM prompt-prefix caching, the server exposes **only 3 static top-level tools** (`~1.6 KB` raw JSON, `~400` tokens) and **never mutates `tools/list` mid-session**:
@@ -67,7 +77,7 @@ Answers are short, because an agent pays for every character: about 1,300 for on
 
 ### Several Parts in One Program
 
-If at least one part is ready, the answer also has `compose`: `includes`, `extra_src` and `extra_inc` for all of them together, each file once. The `hint` says how to start a project with them and how to build it. Two parts can want the same hardware:
+If at least one part is ready, the answer also has `compose`: `includes`, `extra_src` and `extra_inc` for all of them together, each file once. The `hint` has the two commands that make a project with them and build it: [new_app.sh](../scripts/new_app.sh) `--drivers` writes these lines for you. In a project that you already have, they go into its `Makefile`. Two parts can want the same hardware:
 
 | Hardware | Examples | In the answer |
 |---|---|---|
@@ -119,7 +129,7 @@ Any `run` result exceeding **24 KiB UTF-8** is automatically spilled to a tracke
 
 - `firmware_catalog(chip?, app?, target?)`: parses the current image hashes, their levels from `L2` to `L5`, flash offsets, and footprints directly from `docs/PROVENANCE.md` and `docs/BENCH_RESULTS.md`. Without any of the three it gives an overview of the levels. `buildable_without_listed_hash` names the apps that can be built but have no hash in that list.
 - `firmware_build(chip, app, target, reproducible?, out_dir?)`: invokes `make -C baremetal ...` (optional 2x independent build `cmp=0` check across `.elf`, `.bin`, `.json`). The ESP32-P4 has `starter` and `mcp_rpc`. `otg_stream` for the S3 and the [receiver](C5_RADIO.md) for the C5 (`live_sdr`, `rf_rx`, `c5_iq_probe`) only run from RAM; `target="flash"` is refused.
-- `firmware_build(project_dir, target)`: builds a project of your own, as [new_app.sh](../scripts/new_app.sh) makes them, with the `Makefile` in that folder. A relative path starts at this repository, so `../my-app` is right beside it. The answer has `binary_path`, `bytes`, `sha256`, `chip`, `target` and `rom_calls`, and for a RAM image also the call that loads it, in `next`. If the compiler finds mistakes, `detail` has its lines. A folder whose `Makefile` doesn't set `EBM_ROOT` is refused, but that is no protection: `make` runs whatever the `Makefile` says, so only build projects that you trust.
+- `firmware_build(project_dir, target)`: builds a project of your own, as [new_app.sh](../scripts/new_app.sh) makes them, with the `Makefile` in that folder. Give the full path, because a relative one starts in the folder where the server was started. The answer has `binary_path`, `bytes`, `sha256`, `chip`, `target` and `rom_calls`, and for a RAM image also the call that loads it, in `next`. If the compiler finds mistakes, `detail` has its lines. A folder whose `Makefile` doesn't set `EBM_ROOT` is refused, but that is no protection: `make` runs whatever the `Makefile` says, so only build projects that you trust.
 - `firmware_load_ram(port, bin_path, chip, mac?, baud?)`: non-destructive `--no-stub load-ram` (`0` flash writes) with Linux `termios` `VMIN=1` cleanup. `otg_stream` then takes the serial port away: it disappears about 2 s after the start and is back about 15 s later at the latest. The answer says so in `port_goes_away`.
 - `firmware_backup_flash(port, chip, out_path, mac?, baud?)`: 2x full-flash readback verifying byte-for-byte `cmp=0` + `.sha256` sidecar.
 - `firmware_flash(port, bin_path, chip, backup_sha256, confirm_flash, ...)`: protected by a hard server-side `safety_gate` requiring `confirm_flash === true` and a valid 64-hex `backup_sha256`, validating the 24-byte ESP ROM v2 header (`0xE9` magic, matching `chip_id`, checksum/SHA-256, and flash XIP layout), pre-verifying expected `mac` via sysfs + read-only `esptool read-mac` before `write-flash`, and refusing RAM-only images, wrong chip boot offsets, bare `ttyACM`/`ttyUSB` paths, and accidental Heltec V4.3 stock firmware restores (which auto-transmit LoRa near 868 MHz on boot; flash `APP=heltec_park` instead).

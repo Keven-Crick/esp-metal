@@ -307,7 +307,8 @@ def test_find_reusable_parts_for_real_questions() -> None:
         assert (got["adc"]["inc"], got["adc"]["src"]) == ("ebm_adc.h", "drivers/ebm_adc.c") and "i32 ebm_adc_read_mv(u32 pin, u32 times)" in got["adc"]["api"]
         assert "ebm_pie_fir_q15(" in str(got["pie-dsp"]["api"]) and "63 bytes" in got["capture-stream"]["quirk"]
         assert answer["compose"]["ok"] and "usb-otg-bulk" in answer["more_capabilities"]
-        assert all(text in answer["hint"] for text in ("No .c file to read", "new_app.sh", "'project_dir'"))
+        assert "No .c file to read" in answer["hint"] and "'project_dir'" in answer["hint"]
+        assert set(re.search(r"new_app.sh \S+ --chip s3 --template starter --drivers ([\w,-]+);", answer["hint"])[1].split(",")) == got.keys()
         # The numbers that decide whether a part is fast enough are in the short card, too.
         assert "83,333" in got["adc"]["measured"] and "0.92 cycles per tap" in got["pie-dsp"]["measured"] and "455,000" in got["capture-stream"]["measured"]
 
@@ -433,6 +434,25 @@ def test_several_drivers_in_one_program() -> None:
             assert answer["ok"] and all((ROOT / "baremetal" / file).is_file() for file in answer["extra_src"].split()), (chip, answer)
 
 
+def test_commands_from_any_folder() -> None:
+    """An agent works where its server was started. That can be another folder, and uvx installs no scripts."""
+    repo, here = mcp_catalog._REPO_ROOT, os.getcwd()
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            os.chdir(repo)
+            assert mcp_catalog.new_app_command("s3") == "bash scripts/new_app.sh ../my-app --chip s3 --template starter"
+            os.chdir(tmp)
+            assert mcp_catalog.new_app_command("s3", drivers=["core", "adc", "pwm"]) == f"bash {repo}/scripts/new_app.sh ../my-app --chip s3 --template starter --drivers adc,pwm"
+            assert mcp_catalog.new_app_command("p4").startswith(f"make -C {repo}/baremetal ")
+            mcp_catalog._REPO_ROOT = Path(tmp) / "installed"
+            mcp_catalog._REPO_ROOT.mkdir()
+            command = mcp_catalog.new_app_command("s3")
+            assert command.startswith("git clone https://github.com/Keven-Crick/esp-metal ~/esp-metal; bash ~/esp-metal/scripts/new_app.sh ../my-app "), command
+        finally:
+            mcp_catalog._REPO_ROOT = repo
+            os.chdir(here)
+
+
 def test_build_of_your_own_project() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         app, calls, says = Path(os.path.realpath(tmp)) / "my-app", [], []
@@ -459,7 +479,7 @@ def test_build_of_your_own_project() -> None:
         # make only runs in a project of this kit, whose Makefile decides about everything but the target.
         (app / "Makefile").write_text("all:\n\ttrue\n")
         for arguments, field in (
-            ({"project_dir": str(app)}, "project_dir"), ({"project_dir": str(app / "nothing")}, "project_dir"), ({"project_dir": "baremetal"}, "project_dir"),
+            ({"project_dir": str(app)}, "project_dir"), ({"project_dir": str(app / "nothing")}, "project_dir"), ({"project_dir": str(ROOT / "baremetal")}, "project_dir"),
             ({"project_dir": "../my app; rm -rf /"}, "project_dir"), ({"project_dir": "templates/starter", "chip": "s3"}, "chip"), ({"app": "starter"}, "chip"),
         ):
             answer = build(target="ram", **arguments)
@@ -476,6 +496,14 @@ def test_build_of_your_own_project() -> None:
         }
         assert load["name"] == "firmware_load_ram" and load["arguments"]["bin_path"] == str(binary) and load["arguments"]["chip"] == "esp32c3"
         assert build(project_dir=str(app), target="flash")["binary_path"].endswith("_flash.bin")
+
+        # A relative path starts where the server was started, like every other path that an agent gives.
+        here = os.getcwd()
+        try:
+            os.chdir(tmp)
+            assert build(project_dir="my-app", target="ram")["binary_path"] == str(binary)
+        finally:
+            os.chdir(here)
 
         # The lines that help are the compiler's.
         says.append(f"make[1]: Entering directory\n{app}/main.c:7:5: error: implicit declaration of function 'foo'\ncc1: all warnings being treated as errors\n")
@@ -1344,6 +1372,7 @@ def main() -> None:
     test_find_discovery_and_guides()
     test_find_reusable_parts_for_real_questions()
     test_several_drivers_in_one_program()
+    test_commands_from_any_folder()
     test_build_of_your_own_project()
     test_run_strict_validation_and_self_healing_errors()
     test_capture_store_vcd_lru_and_spill()

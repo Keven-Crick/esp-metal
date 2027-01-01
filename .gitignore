@@ -2,6 +2,7 @@
 /release/
 .pio/
 __pycache__/
+*.egg-info/
 *.bin
 *.o
 *.a

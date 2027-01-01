@@ -1,8 +1,8 @@
 # esp-metal, for coding agents
 
-C99 and assembly to reuse in the ESP32 firmware you write for your user: no Arduino, ESP-IDF, RTOS, libc, libgcc or ROM calls. It has run on ESP32, S3, C3 and C5 boards. C6 and P4 only build: no board has run them yet.
+C99 and assembly to reuse in the ESP32 firmware you write for your user: no Arduino, ESP-IDF, RTOS, libc, libgcc or ROM calls. It has run on ESP32, S3, C3 and C5, not yet on C6 and P4.
 
-Run commands from this folder, with [Espressif's compiler](docs/GETTING_STARTED.md) and esptool 5 on the `PATH`.
+Run commands from this folder. `python3 scripts/doctor.py` says what is missing, and `--install-toolchain` gets the compiler.
 
 ## 1. Look it up
 
@@ -13,11 +13,12 @@ Run commands from this folder, with [Espressif's compiler](docs/GETTING_STARTED.
 ## 2. Start a project
 
 ```bash
-bash scripts/new_app.sh ../my-app --chip s3 --template starter && make -C ../my-app
+bash scripts/new_app.sh ../my-app --chip s3 --template starter --drivers adc,pwm && make -s -C ../my-app info
 ```
 
 * **Templates:** `starter` (all but P4), `synth_audio` (S3, C3, ESP32), `dualcore_sram0` (ESP32), `game_2d`, `gfx_display`, `pie_stream` (S3).
-* **Write `../my-app/main.c`.** Add drivers in its Makefile: `EXTRA_SRC = drivers/ebm_adc.c` and `EXTRA_INC = -Idrivers`.
+* **Drivers:** named as in `find()`. It refuses two for the same hardware.
+* **Write `../my-app/main.c`.** `info` builds it and prints path and SHA-256.
 
 ## 3. Check it, from RAM first
 
@@ -28,7 +29,7 @@ bash scripts/new_app.sh ../my-app --chip s3 --template starter && make -C ../my-
 | `s3` | `esp32s3` | `0x0` | Yes |
 | `c3` | `esp32c3` | `0x0` | Yes |
 | `esp32` | `esp32` | `0x1000` | Yes |
-| `c5` | `esp32c5` | `0x2000` | Yes. Its starter is `bringup` |
+| `c5` | `esp32c5` | `0x2000` | Yes |
 | `c6` | `esp32c6` | `0x0` | No |
 | `p4` | `esp32p4` | `0x2000` | No |
 
@@ -39,7 +40,7 @@ bash scripts/new_app.sh ../my-app --chip s3 --template starter && make -C ../my-
 * **No Wi-Fi, Bluetooth, files or sleep:** take ESP-IDF or Arduino.
 * **Printing:** nothing appears before `send_log()`. After it, each byte that nobody reads costs 0.2 s on S3 and C3. Without a PC, leave it out and print only if `can_print()` returns 1.
 * **USB Serial/JTAG:** at most 63 bytes per packet. A full one of 64 [can delay the next](docs/USB_THROUGHPUT.md#is-63-bytes-ever-slower).
-* **One timer** serves `irq_start()`, `radio/rx_timing.h` and the classic ESP32's DAC: one at a time.
+* **`irq_start()`** needs the same timer as `radio/rx_timing.h` and the classic ESP32's DAC.
 * **ADC:** above 83,333 samples per second, S3 and C3 can repeat or skip some without an error. [ebm_adc.h](baremetal/drivers/ebm_adc.h) stays below and gives millivolts. Demos and MCP tools give raw codes.
 * **S3 with 8 MiB of PSRAM:** `ebm_opi_safe_handoff()` before you stop, or other firmware can fail until the power has been off.
 * **Classic ESP32:** two busy cores wait for each other if their code shares a memory bank: use [EBM_SRAM0](baremetal/core/split_bank.h). GPIO26, GPIO33 and others ignore the pull-up of `gpio_hal.h`: use a resistor.

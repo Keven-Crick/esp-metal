@@ -2,25 +2,24 @@
 
 From a clean Ubuntu 24.04 computer (x86-64) to your own program on a classic ESP32 board (ESP-WROOM-32). Read [safety](../DISCLAIMER.md) first. Other boards, the browser and help are at the end.
 
-**1. Get this project and the tools.** Paste this. The check must say `OK`.
+**1. Get this project and the tools.** Paste this. `doctor.py` gets Espressif's compiler and only unpacks it if its SHA-256 is right.
 
 ```bash
-sudo apt update && sudo apt install -y curl git make python3-venv xz-utils
+sudo apt update && sudo apt install -y git make python3-venv
 sudo usermod -aG dialout "$USER"
 git clone https://github.com/Keven-Crick/esp-metal ~/esp-metal
-mkdir -p ~/esp && cd ~/esp
-curl -fLO https://github.com/espressif/crosstool-NG/releases/download/esp-14.4.0_20261030/xtensa-esp-elf-14.4.0_20261030-x86_64-linux-gnu.tar.xz
-grep 'tar.xz$' ~/esp-metal/docs/PROVENANCE.md | sha256sum -c --ignore-missing
-tar xf xtensa-esp-elf-14.4.0_20261030-x86_64-linux-gnu.tar.xz
-python3 -m venv venv && venv/bin/pip install 'esptool>=5,<6'
+python3 ~/esp-metal/scripts/doctor.py --install-toolchain --chip esp32
+python3 -m venv ~/.esp-metal/venv && ~/.esp-metal/venv/bin/pip install 'esptool>=5,<6'
 ```
 
 Log out and in again (or restart) so that you may use the serial port. Start every new terminal with:
 
 ```bash
-export PATH="$HOME/esp/xtensa-esp-elf/bin:$HOME/esp/venv/bin:$PATH"
+export PATH="$HOME/.esp-metal/toolchains/xtensa-esp-elf-14.4.0_20261030/bin:$HOME/.esp-metal/venv/bin:$PATH"
 cd ~/esp-metal
 ```
+
+`python3 scripts/doctor.py --chip esp32` then says whether everything is there.
 
 **2. Write `baremetal/main.c`.** Use an editor or paste this, then make it yours:
 
@@ -48,7 +47,7 @@ make -s -C baremetal CHIP=esp32 TARGET=flash APP=hello MAIN=main.c
 ```bash
 PORT=$(echo /dev/serial/by-id/*)
 MAC=$(esptool --port "$PORT" read-mac | awk '/^(BASE )?MAC:/ {mac = $NF} END {print mac}')
-bash scripts/bench_backup_flash.sh backup "$PORT" esp32 "$MAC" ~/esp/backup
+bash scripts/bench_backup_flash.sh backup "$PORT" esp32 "$MAC" ~/esp32-backup
 ```
 
 **5. Load it and watch it run.** A new `Hello from my own program` line appears every second. Ctrl+] ends it.
@@ -61,14 +60,14 @@ pyserial-miniterm "$PORT" 115200
 **6. Put the original firmware back** when you are done, then press the board's reset button. In a new terminal, first repeat the `PORT` and `MAC` lines of step 4.
 
 ```bash
-bash scripts/bench_backup_flash.sh restore "$PORT" esp32 "$MAC" ~/esp/backup
+bash scripts/bench_backup_flash.sh restore "$PORT" esp32 "$MAC" ~/esp32-backup
 ```
 
 ## Other boards, and your own folder
 
 * **ESP32-S3:** build with `CHIP=s3`, write `esp32s3` for `esp32` in steps 4 to 6, and load `ebm_s3_hello_flash.bin` at `0x0`.
-* **ESP32-C3:** the same with `c3` and `esp32c3`, and `riscv32-esp-elf` for `xtensa-esp-elf` in step 1.
-* **Arm Linux:** write `aarch64` for `x86_64` in step 1.
+* **ESP32-C3:** the same with `c3` and `esp32c3`, and in step 1 `--chip c3`, and `riscv32-esp-elf` for `xtensa-esp-elf`.
+* **Arm Linux:** the same commands.
 * **Not for** boards with secure boot or flash encryption, or the Heltec V4.3, whose own firmware [transmits by itself](RF_EVIDENCE.md#transmit-protection).
 * **Your own folder:** `bash scripts/new_app.sh ~/my-program --chip esp32 --template starter` makes one, with `main.c`, a Makefile and the commands for your chip. Without arguments it lists all templates.
 
