@@ -57,7 +57,7 @@ To avoid `tools/list` token bloat and preserve warm LLM prompt-prefix caching, t
 | Ask | Answer |
 |---|---|
 | `find("continuous sensor data esp32 s3 filtering send to computer")` | The parts for the job, such as the ADC, the FIR filter and the lossless capture over USB, and what a project needs to use them together |
-| `find("chip:s3 driver:adc driver:pwm")` | Exactly these parts, with one set of lines for the `Makefile` |
+| `find("chip:s3 driver:adc driver:pwm")`, or shorter `find("chip:s3 driver:adc pwm")` | Exactly these parts, with one set of lines for the `Makefile` |
 | `find("driver:i2c")`, `find("driver:capture-stream")` | The parts with that name, tag or header |
 | `find("chip:c5 quirks")` | The chip: flash offset, memory, how many images have run on it, its traps, those of its boards in [boards/](../boards/), and the parts that it doesn't have |
 | `find("chip:c5")` | The same, and a list of the parts that it has |
@@ -82,7 +82,12 @@ If you ask with `driver:`, or if at least one part is ready, the answer also has
 * **`ok`:** there are parts in `resolved`, and they go together.
 * **`complete`:** nothing that you asked for is missing. If it's `false`, `unresolved` has the names that are unknown or unclear, that your chip doesn't have, or that are only a demo. `warnings` says why. So `driver:adc driver:pwmm` gives you the ADC with `ok: true`, but `complete: false`.
 
-A question in words gets four cards at most. If it needs more parts, they are in `unresolved`, too, and `warnings` has the question that gets all of them.
+**If you know the names, use `driver:`.** Then each of them is in `resolved` or in `unresolved`, whatever else you write:
+
+* **A word that is the name of a part counts, too:** `driver:adc pwm` gives you both.
+* **Other words can only tell what an unclear name means:** `driver:psram octal` is the `opi-psram`. If they fit another part as well, `warnings` and `more_capabilities` name it, but it isn't added.
+
+**Without `driver:`,** `find()` works out from your words what you need, and skips those that it doesn't know. You get four cards at most. If you need more parts, they are in `unresolved`, and `warnings` has the question that gets all of them.
 
 The `hint` has the two commands that make a project with them and build it: [new_app.sh](../scripts/new_app.sh) `--drivers` writes these lines for you. In a project that you already have, they go into its `Makefile`. Two parts can want the same hardware:
 

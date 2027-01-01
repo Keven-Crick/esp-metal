@@ -389,7 +389,8 @@ def test_several_drivers_in_one_program() -> None:
     answer = _find("chip:c5 driver:adc driver:radio")
     assert [c["id"] for c in answer["capabilities"]] == ["c5-radio"] and "adc is not for c5" in str(answer["compose"]["warnings"])
 
-    # find() also helps with a part of what somebody wants. Then it names what is missing, so that nobody takes "ok" for all of it.
+    # find() also helps with a part of what somebody wants. Then it names what is missing, so that nobody takes "ok" for all of it. Words beside
+    # a name change nothing about that.
     for query, resolved, unresolved in (
         ("chip:s3 driver:adc driver:pwmm", ["adc"], ["pwmm"]),  # a typo
         ("chip:s3 driver:adc driver:spi", ["adc"], ["spi"]),  # only a demo
@@ -398,11 +399,31 @@ def test_several_drivers_in_one_program() -> None:
         ("chip:s3 driver:pwmm", ["pwm"], ["pwmm"]),
         ("chip:s3 driver:rmt driver:pcnt", [], ["rmt", "pcnt"]),
         ("stream audio from an i2s microphone to the pc", ["ebm1-frames"], ["audio-input-effects"]),
+        ("chip:s3 pwm driver:pwmm", ["pwm"], ["pwmm"]),
+        ("chip:s3 driver:xyz read a knob", ["adc"], ["xyz"]),
+        ("chip:s3 driver:spi read a sensor", [], ["spi"]),
+        ("chip:s3 driver:adc driver:pwm log to flash", ["adc", "pwm"], ["flash-storage"]),  # a word that is the name of a part
+        ("chip:s3 driver:adc on a display", ["screen-strips", "display-co5300", "adc"], ["display"]),
+        ("chip:s3 adc and dac", ["adc"], ["dac-audio"]),  # the S3 has none
     ):
         answer = _find(query)
         fields = {key: answer["compose"][key] for key in ("ok", "complete", "resolved", "unresolved")}
         assert fields == {"ok": bool(resolved), "complete": False, "resolved": resolved, "unresolved": unresolved}, (query, fields)
         assert answer["hint"].startswith(f"Incomplete, not resolved: {', '.join(unresolved)}. ") and answer["compose"]["warnings"], answer
+
+    for query, resolved in (
+        ("chip:s3 driver:adc pwm", ["adc", "pwm"]),
+        ("chip:s3 driver:adc driver:psram octal", ["opi-psram", "adc"]),  # words can tell which one a name means
+        ("chip:s3 driver:adc read a battery", ["adc"]),  # the ADC does that, although there is no battery gauge
+        ("chip:s3 driver:adc play a tone on the second core", ["adc"]),
+    ):
+        answer = _find(query)
+        assert answer["compose"]["complete"] and answer["compose"]["resolved"] == resolved, (query, answer)
+    assert "synth" in answer["more_capabilities"] and "Your words also fit " in str(answer["compose"]["warnings"]), answer
+    for name in {name for part in mcp_catalog.CAPABILITIES for name in (part.id, *part.drivers)}:
+        answer = mcp_catalog.search_catalog(f"chip:s3 driver:{name} with a knob")["compose"]
+        assert name in answer["unresolved"] or mcp_catalog._parts_by_name(name) & {*answer["resolved"]}, (name, answer)
+        assert answer["complete"] == (not answer["unresolved"]), (name, answer)
 
     # A question in words has four cards at most. If it needs more parts, it names them, and the question that gets all of them.
     answer = _find("adc pwm i2c display sound fft crypto")["compose"]
@@ -425,7 +446,8 @@ def test_several_drivers_in_one_program() -> None:
     for query in ("driver:psram", "psram", "timer", "chip:s3 driver:psram driver:adc"):
         answer = _find(query)
         assert len(answer["capabilities"]) > 1 and answer["compose"]["ok"] and answer["compose"]["extra_src"], answer
-    assert "psram can be opi-psram, quad-psram" in str(answer["compose"]["warnings"]) and "No part is called foo." in _find("driver:foo driver:bar")["hint"]
+    assert "psram can be opi-psram, quad-psram" in str(answer["compose"]["warnings"]) and "No part is called foo." in str(_find("driver:foo driver:bar")["compose"])
+    assert "adc is not in mcp_rpc." in str(_find("app:mcp_rpc driver:adc")["compose"])
 
     # If there are several of it, such as DMA channels, PWM channels or pins, that is only a warning.
     answer = compose("s3", "display-co5300,sx1262-rx")

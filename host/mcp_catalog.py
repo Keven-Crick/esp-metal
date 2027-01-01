@@ -11,7 +11,7 @@ import math
 import os
 import re
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -2502,6 +2502,8 @@ _GUIDE_INDEX = _BM25Index([_guide_doc(g) for g in WORKFLOW_GUIDES])
 # A question in words gets at most so many cards.
 FULL_CARDS = 4
 TOOLS_BESIDE_PARTS = 3
+# A part that is about a topic has more than this share of the best score for it. One that only mentions it has less.
+ABOUT = 0.7
 
 # Words that do not tell one part from another.
 _FILLER = frozenset(
@@ -2518,12 +2520,13 @@ _CHIP_WORD_RE = re.compile(
     r"\b(?:esp32[- ]?)?(s3|c3|c5|c6|p4)\b|\besp32[- ]?([chps]\d\d?)\b"
     r"|\bclassic[- ](?:esp32|chip)\b|\besp32[- (]*classic\b|\b(?:esp32[- ]?)?(?:lx6|d0wd|wroom|wrover)\b", re.IGNORECASE
 )
+_CAN_BUS_RE = re.compile(r"\bCAN\b|\bcan(?=[ -]?(?:bus|frame|message|transceiver))")  # CAN is a bus, can is not
 
 
 def _stems(text: str) -> list[str]:
-    """The words that matter, without their endings: 'filtering' and 'filters' both find 'filter'. CAN is a bus, can is not."""
+    """The words that matter, without their endings: 'filtering' and 'filters' both find 'filter'."""
     stems = []
-    for word in _tokenize(re.sub(r"\bCAN\b|\bcan(?=[ -]?(?:bus|frame|message|transceiver))", "twai", text)):
+    for word in _tokenize(_CAN_BUS_RE.sub("twai", text)):
         stem = word
         for ending in ("ing", "ly", "ed", "s", "e"):
             if stem.endswith(ending) and len(stem) > len(ending) + 3 and not stem.endswith("ss"):
@@ -2546,6 +2549,18 @@ def _parts_by_name(wanted: str) -> set[str]:
         if ids:
             return ids
     return set()
+
+
+def _names_in(text: str) -> list[str]:
+    """The words that are the name of a part, such as pwm, servos or h-bridge."""
+    known = {name.replace("-", "_") for c in CAPABILITIES for name in _driver_names(c)} - _FILLER - {"core"}  # that is one of the CPU
+    words, found = _tokenize(_CAN_BUS_RE.sub("twai", text)), []
+    while words:
+        joined = [(size, "_".join(words[:size])) for size in (3, 2, 1)]
+        size, name = next(((size, name) for size, word in joined for name in (word, word.removesuffix("s")) if name in known), (1, ""))
+        found += [name] if name else []
+        words = words[size:]
+    return found
 
 
 def _capability_doc(c: CapabilitySpec) -> list[str]:
@@ -2803,18 +2818,31 @@ def _chip_card(chip: str, full: bool) -> dict[str, Any]:
 
 # ---------------- Questions ----------------
 
-def _best_for_each_topic(ranked: list[str], terms: list[str], score: Callable[[str, list[str]], float]) -> tuple[list[str], bool]:
+def _best_for_each_topic(
+    ranked: list[str], terms: list[str], score: Callable[[str, list[str]], float], fits: set[str], have: Iterable[str] = (), guess: bool = False
+) -> tuple[list[str], bool]:
     """For each topic in a question what knows it best, so that 'ADC + PWM + USB' gives three. If there is only one topic, also the
-    parts that know it nearly as well, and True."""
-    scores = {t: {name: score(name, [t]) for name in ranked} for t in dict.fromkeys(terms) if not t.isdigit()}
+    parts that know it nearly as well, and True.
+
+    What is not in `fits` is for another chip, and only comes up if nothing here is about its topic. What the parts in `have` are about is left
+    out. With guess, any word will do if none says much."""
+    scores = {t: {name: score(name, [t]) for name in (*have, *ranked)} for t in dict.fromkeys(terms) if not t.isdigit()}
     best = {t: max(s.values(), default=0.0) for t, s in scores.items()}
-    topics = {t for t in scores if best[t] >= 2.5 and t not in _WEAK} or {t for t in scores if best[t]}  # a word with a lower score says little
-    alone, chosen = len(topics) == 1, []
+    topics = {t for t in scores if best[t] >= 2.5 and t not in _WEAK} or {t for t in scores if guess and best[t]}  # a lower score says little
+    topics -= {t for t in topics if any(scores[t][name] >= ABOUT * best[t] for name in have)}
+    knows: dict[str, dict[str, float]] = {}
+    for t in topics:
+        here = {name: s for name, s in scores[t].items() if name in fits or name in CHIP_PROFILES}
+        if max(here.values(), default=0.0) < ABOUT * best[t]:
+            here = {name: s for name, s in scores[t].items() if name not in here}
+        top = max(here.values())
+        knows[t] = {name: s / top for name, s in here.items() if s >= top * (1.0 if name in CHIP_PROFILES else 0.6)}
+    alone, chosen = len(topics) == 1 and not have, []
     for name in ranked:
-        if any(scores[t][name] >= best[t] * (1.0 if name in CHIP_PROFILES else 0.85) for t in topics):
+        if any(knows[t].get(name, 0.0) >= 0.85 for t in topics):
             chosen.append(name)
             if not alone:
-                topics -= {t for t in topics if scores[t][name] >= 0.6 * best[t]}
+                topics -= {t for t in topics if name in knows[t]}
     return chosen, alone
 
 
@@ -2828,76 +2856,114 @@ def _search_parts(raw_query: str, prefixes: dict[str, list[str]], category: str,
     """The reusable C parts, demos and known gaps that fit a query, how to use them together, and the profile of a chip that it asks about."""
     text = " ".join(piece for piece in raw_query.split() if not _PREFIX_RE.match(piece))
     in_words = list(dict.fromkeys((m.group(1) or m.group(2) or "esp32").lower() for m in _CHIP_WORD_RE.finditer(text)))
-    terms = _stems(_CHIP_WORD_RE.sub(" ", text))
+    words = _CHIP_WORD_RE.sub(" ", text)
+    terms = _stems(words)
     chips = [chip for chip in prefixes["chip"] if chip] or in_words
     names, apps = (list(dict.fromkeys(v for v in prefixes[kind] if v)) for kind in ("driver", "app"))
     picked = bool(names or apps)
     if category == "all" and not (terms or chips or picked):
         return {"hint": "find('all', category='capability') lists the reusable C parts, the demos and the known gaps."}
 
-    called = {name: _called(name, chips[0] if chips else "") for name in names}
-    by_name = len(names) > 1 or (bool(names) and not terms)  # if not, a name only narrows down what the words can mean
-    unclear = [text for _, text in called.values() if text] if by_name else []
-    either = [{c.id for c in parts} for parts, text in called.values() if text]  # what one name can mean
-    alternatives = len(names) < 2  # all that is found, unless somebody asks for several things
-    ids = {c.id for c in CAPABILITIES}
-    if len(names) > 1:  # several parts for one program
-        ids = {c.id for parts, _ in called.values() for c in parts}
-    elif names:
-        ids = _parts_by_name(names[0])
-    pool = [c for c in CAPABILITIES if c.id in ids and all(app in c.apps for app in apps)]
+    part = {c.id: c for c in CAPABILITIES if all(app in c.apps for app in apps)}
+    fits = {c.id for c in part.values() if not chips or not c.chips or set(chips) & set(c.chips)}
+    place = {name: idx for idx, name in enumerate([*(c.id for c in CAPABILITIES), *CHIP_PROFILES])}
+    # Of two equals, the one that can be called and is no stand-in wins.
+    weight = {i: 1.0 if c.status == "ready_to_call" and not c.replaces else 0.85 for i, c in part.items()}
 
-    fits = [c for c in pool if not chips or not c.chips or set(chips) & set(c.chips)]
-    elsewhere: list[CapabilitySpec] = []
-    if prefixes["chip"] or not terms:  # only what the chip has. If it has nothing like that, what other chips have
-        elsewhere = [c for c in pool if c not in fits] if fits else []
-        pool = fits or (pool if terms or picked else [])
+    def score(name: str, about: list[str]) -> float:
+        return _PART_INDEX.score(place[name], about) * weight.get(name, 1.0)
+
+    total = {name: score(name, terms) * (1.0 if name in fits or name not in part else 0.5) for name in [*part, *(chip for chip in chips if chip in CHIP_PROFILES)]}
+    ranked = sorted((name for name in total if total[name]), key=lambda name: -total[name])
+
+    def meaning(name: str) -> tuple[list[str], list[str], str]:
+        """The parts to show for a name, those of them that it can stand for, and if there is none, what is wrong with it."""
+        parts, wrong = _called(name, chips[0] if chips else "")
+        show = [c.id for c in parts]
+        if names == [name] and not (terms and show):  # alone it also gives all with this tag, and a wrong one those with a similar name
+            similar = _parts_by_name(name)
+            show = [c.id for c in CAPABILITIES if c.id in similar]
+        if show and not part.keys() & {*show}:
+            return [], [], wrong or f"{name} is not in {', '.join(apps)}."
+        show = [i for i in show if i in part]
+        if wrong and terms:  # the words beside it can tell which one is meant
+            best, equal = _best_for_each_topic([i for i in ranked if i in show], terms, score, fits)
+            if parts and best and not (equal and len(best) > 1):
+                return best, best, ""
+            show = best or show
+        return show, [] if wrong else [c.id for c in parts], wrong
+
+    # Names are certain: for each one the answer has a part, or says what is wrong. The same goes for a word beside them that is the name of a part.
+    # Only if that is a demo or a gap, one of the others can be about it instead, as adc is about a battery. What else the words fit is mentioned.
+    meant = {name: meaning(name) for name in names}
+    named = {i for show, _, _ in meant.values() for i in show}
+    for word in _names_in(words) if named else []:
+        show, stands_for, wrong = meaning(word)
+        about = _stems(word.replace("_", " "))
+        instead = about and any(score(i, about) >= ABOUT * max(score(other, about) for other in part) for i in named)
+        if not (_parts_by_name(word) & named or instead and not any(i in fits and part[i].status == "ready_to_call" for i in show)):
+            meant[word if wrong else stands_for[0]] = show, stands_for, wrong
+            named |= {*show}
+    also = [i for i in _best_for_each_topic(ranked, terms, score, fits, named)[0] if i in part] if named else []
+
     about_chip = [chip for chip in chips if chip in CHIP_PROFILES and not (terms or picked)]
-    if chips and not (terms or picked):
-        pool = [c for c in pool if c.chips] if len(chips) == 1 else []  # profiles of several chips say what each of them lacks
-
-    more: list[str] = []
-    left_out: list[CapabilitySpec] = []  # what a question also needs, if it has more topics than there are cards
-    if terms and len(names) < 2:
-        part = {c.id: c for c in pool}
-        place = {name: idx for idx, name in enumerate([*(c.id for c in CAPABILITIES), *CHIP_PROFILES])}
-        # What the chip does not have only comes up if it fits much better. Of two equals, the one that can be called and is no stand-in wins.
-        weight = {c.id: (1.0 if c in fits else 0.5) * (1.0 if c.status == "ready_to_call" and not c.replaces else 0.85) for c in pool}
-
-        def score(name: str, words: list[str]) -> float:
-            return _PART_INDEX.score(place[name], words) * weight.get(name, 1.0)
-
-        total = {name: score(name, terms) for name in [*part, *([] if picked else [chip for chip in chips if chip in CHIP_PROFILES])]}
-        ranked = sorted((name for name in total if total[name]), key=lambda name: -total[name])
-        best, alternatives = _best_for_each_topic(ranked, terms, score)
+    alternatives = not (len(names) > 1 or named and terms)  # all that is found, unless somebody asks for several things
+    if named or names and not terms:
+        pool = [c for c in part.values() if c.id in named]
+    elif terms:
+        best, alternatives = _best_for_each_topic([i for i in ranked if i in part or not picked], terms, score, fits, guess=True)
         about_chip = [name for name in best if name not in part]
-        chosen = _without_stand_ins([part[name] for name in best if name in part])
-        pool, left_out = chosen[:FULL_CARDS], [] if alternatives else chosen[FULL_CARDS:]
-        for c in tuple(pool):  # and what it is no use without
-            other = next((part[i] for i in c.goes_with if i in part and part[i] in fits and set(part[i].chips) & set(c.chips)), None)
-            if other and other not in (*pool, *left_out):
-                pool.insert(pool.index(c) + 1, other) if len(pool) < FULL_CARDS else left_out.append(other)
-        top = total[pool[0].id] if pool else 0.0
-        more = [name for name in ranked if name in part and total[name] >= top / 2.5 and name not in {c.id for c in (*pool, *left_out)}][: FULL_CARDS + 1 - len(pool)] if pool else []
+        pool = _without_stand_ins([part[i] for i in best if i in part])
+    elif apps or not chips:
+        pool = [*part.values()]
+    else:
+        pool = [c for c in part.values() if c.chips and c.id in fits] if len(chips) == 1 else []  # profiles of several chips say what each of them lacks
 
-    cards = len(pool) <= max(FULL_CARDS, len(names))
+    # Only what the chip has. The rest is missing if somebody asked for it. If the chip has nothing like that, what others have.
+    here = [c for c in pool if c.id in fits]
+    elsewhere: list[CapabilitySpec] = []
+    if here and (names or not terms or any(c.status == "ready_to_call" for c in here)):
+        elsewhere = [c for c in pool if c.id not in fits] if terms or len(names) > 1 else []
+        pool = here
+    more: list[str] = also[:FULL_CARDS]
+    left_out: list[CapabilitySpec] = []  # what a question also needs, if it has more topics than there are cards
+    if terms and not named:
+        pool, left_out = pool[:FULL_CARDS], [] if alternatives else pool[FULL_CARDS:]
+    for c in tuple(pool) if terms else ():  # and what it is no use without
+        other = next((part[i] for i in c.goes_with if i in fits and set(part[i].chips) & set(c.chips)), None)
+        if other and other not in (*pool, *left_out):
+            if len(pool) < FULL_CARDS:
+                pool.insert(pool.index(c) + 1, other)
+            elif not named:
+                left_out.append(other)
+    if terms and pool and not named:
+        shown = {c.id for c in (*pool, *left_out)}
+        more = [name for name in ranked if name in fits and total[name] >= total[pool[0].id] / 2.5 and name not in shown][: FULL_CARDS + 1 - len(pool)]
+
+    cards = len(pool) <= max(FULL_CARDS, len(meant))
     found: dict[str, Any] = {"hint": "", "capabilities": [_capability_card(c, chips, full) if cards else _listed(c, chips) for c in pool]}
     if not (terms or chips or picked):
         found["capabilities"] = [{**_listed(c, chips), "name": c.name} for c in pool]
     hints = []
     ready = [c for c in pool if c.status == "ready_to_call"]
-    if cards and (ready or (by_name and pool)):
+    if names or (cards and ready):
         chip = max(chips or CHIP_PROFILES, key=lambda chip: sum(chip in c.chips for c in ready))  # the first one that has the most
-        together = compose(chip, [*pool, *elsewhere] if len(names) > 1 else _without_stand_ins(pool), either=[{c.id for c in pool}] if alternatives else either)
+        together = compose(
+            chip,
+            [*pool, *elsewhere] if terms or len(names) > 1 else _without_stand_ins(pool) if cards else [],
+            either=[{c.id for c in pool}] if alternatives else [{*show} for show, stands_for, _ in meant.values() if not stands_for],
+        )
         used = together["drivers"]
-        if by_name:  # each name has to mean one part, and that has to be in there
-            missing = [name for name, (parts, text) in called.items() if text or parts[0].id not in used]
-        else:
-            missing = [c.id for c in (*pool, *left_out) if c.id not in used]
+        missing = [name for name, (_, stands_for, _) in meant.items() if not {*stands_for} & {*used}]
+        missing += [c.id for c in (*pool, *elsewhere, *left_out) if c.id not in (*used, *named)]
+        warnings = [wrong for _, stands_for, wrong in meant.values() if not stands_for]
         if left_out:
             everything = " ".join(f"driver:{c.id}" for c in (*pool, *left_out))
-            unclear.append(f"A question in words gets {FULL_CARDS} parts at most. For all of them: find('chip:{chip} {everything}').")
-        if used or together["conflicts"] or by_name:
+            warnings.append(f"A question in words gets {FULL_CARDS} parts at most. For all of them: find('chip:{chip} {everything}').")
+        if also:
+            others = ", ".join(i if i in fits else f"{i} (not for {chip})" for i in more)
+            warnings.append(f"Your words also fit {others}. If you need that, add driver:<id>.")
+        if used or together["conflicts"] or names:
             if missing:
                 hints.append(f"Incomplete, not resolved: {', '.join(missing)}. See compose.warnings.")
             if together["conflicts"]:
@@ -2905,10 +2971,8 @@ def _search_parts(raw_query: str, prefixes: dict[str, list[str]], category: str,
             elif used:
                 hints.append(_how_to_build(chip, used))
             answer = {"ok": together["ok"] and bool(used), "complete": not missing, "chip": chip, "resolved": used, "unresolved": missing}
-            rest = {**together, "warnings": unclear + together["warnings"]}
+            rest = {**together, "warnings": warnings + together["warnings"]}
             found["compose"] = answer | {key: rest[key] for key in ("includes", "extra_src", "extra_inc", "conflicts", "warnings") if rest[key]}
-    if "compose" not in found:
-        hints += unclear
     if more:
         found["more_capabilities"] = more
     if about_chip:
