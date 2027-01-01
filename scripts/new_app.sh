@@ -78,7 +78,7 @@ fi
 [[ " $places " == *' ../esp-metal '* ]] || places+=' ../esp-metal'
 git=(git --git-dir="$root/.git")
 rev=$("${git[@]}" describe --tags --exact-match --match 'v[0-9]*' 2>/dev/null || "${git[@]}" rev-parse --short HEAD 2>/dev/null ||
-      sed -n 's/^version = "\(.*\)"$/v\1/p' "$root/pyproject.toml") # an unpacked archive
+      echo unknown) # an unpacked archive. The version in pyproject.toml is no revision
 
 # The files of the template come first, in the same order as without drivers.
 edit="s|^CHIP = .*|CHIP = $chip|"
@@ -91,9 +91,10 @@ EXTRA_INC += $flags|; s|^# EXTRA_SRC = .*|EXTRA_SRC = $sources|; s|^# EXTRA_INC 
 # Where esp-metal is: the first of these folders that has it, or else ~/esp-metal. For any other place, set EBM_ROOT in the environment.
 EBM_ROOT ?= \$(firstword \$(foreach f,${places# },\$(if \$(wildcard \$f/baremetal),\$f)) \$(HOME)/esp-metal)
 # This project was made with this revision of esp-metal. If yours has other code, make says so and builds all the same.
+# A copy without Git, such as a ZIP from GitHub, has an unknown revision, and make cannot compare it.
 ESP_METAL_REV ?= $rev
-OTHER_REV := \$(shell exec 2>/dev/null; cd \$(EBM_ROOT) && { git --git-dir=.git diff --quiet \$(ESP_METAL_REV) -- baremetal usb || git --git-dir=.git describe --always --dirty --exclude='*'; })
-\$(if \$(OTHER_REV),\$(warning This project was made with esp-metal \$(ESP_METAL_REV), and \$(EBM_ROOT) has the code of \$(OTHER_REV). Go back with: git -C \$(EBM_ROOT) checkout \$(ESP_METAL_REV). Or write the new revision into ESP_METAL_REV))
+OTHER_REV := \$(shell exec 2>/dev/null; cd \$(EBM_ROOT) && { git --git-dir=.git diff --quiet \$(ESP_METAL_REV) -- baremetal usb || git --git-dir=.git describe --always --dirty --exclude='*' || echo unknown; })
+\$(if \$(and \$(filter-out unknown,\$(OTHER_REV)),\$(filter-out unknown,\$(ESP_METAL_REV))),\$(warning This project was made with esp-metal \$(ESP_METAL_REV), and \$(EBM_ROOT) has the code of \$(OTHER_REV). Go back with: git -C \$(EBM_ROOT) checkout \$(ESP_METAL_REV). Or write the new revision into ESP_METAL_REV))
 EOF
   sed -e '1,/^ESP_METAL_REV/d' -e "$edit" "$from/Makefile"
 } >"$folder/Makefile"

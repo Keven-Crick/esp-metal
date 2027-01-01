@@ -5,7 +5,7 @@
 #                        From any other folder: make -s -C FOLDER info
 # make record PORT=...   starts the program, saves what it sends in build/capture.ebm and checks it.
 EBM_ROOT ?= ../..
-ESP_METAL_REV ?= $(shell git -C $(EBM_ROOT) describe --always --dirty --exclude='*' 2>/dev/null)
+ESP_METAL_REV ?= $(shell exec 2>/dev/null; cd $(EBM_ROOT) && git --git-dir=.git describe --always --dirty --exclude='*' || echo unknown)
 CHIP = s3
 TARGET = ram
 APP = pie_stream

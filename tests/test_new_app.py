@@ -2,9 +2,9 @@
 """scripts/new_app.sh from the command line to finished images, for every template on every chip it supports.
 
 Each project is made twice, in two temporary folders outside this one, and built for RAM and for flash. Both copies
-have to give the same files. Then one project moves, two get drivers, and scripts/doctor.py and the package with the
-MCP server have their turn. Needs both Espressif compilers on PATH, see docs/GETTING_STARTED.md, and the Internet:
-pip gets setuptools to make the package."""
+have to give the same files. Then one project moves, one comes from a copy without Git, two get drivers, and
+scripts/doctor.py and the package with the MCP server have their turn. Needs both Espressif compilers on PATH, see
+docs/GETTING_STARTED.md, and the Internet: pip gets setuptools to make the package."""
 import contextlib
 import hashlib
 import importlib.util
@@ -119,6 +119,38 @@ def check_moved(project, tmp):
             place.unlink()
 
 
+def check_without_git(tmp):
+    """Nobody can know the revision of a copy without Git, such as a ZIP from GitHub. It is 'unknown' then: not the version of the package, not
+    the revision of a repository around it and not the one from before. And nobody is told to check out something that does not exist."""
+    mine, source = tmp / 'mine', tmp / 'mine' / 'esp-metal'
+    shutil.copytree(ROOT, source, ignore=shutil.ignore_patterns('.git', 'build', '__pycache__'))
+
+    def commit(folder):
+        for command in (['init', '-q'], ['add', '-A'], ['commit', '-q', '-m', 'x'], ['rev-parse', '--short', 'HEAD']):
+            done = run('git', '-C', folder, '-c', 'user.name=x', '-c', 'user.email=x@example.com', '-c', 'commit.gpgsign=false', *command)
+            assert done.returncode == 0, done.stdout
+        return done.stdout.strip()
+
+    def project(name):
+        made = run('bash', source / 'scripts/new_app.sh', mine / name, '--chip', 's3', '--template', 'starter')
+        assert made.returncode == 0, made.stdout
+        return mine / name
+
+    def revision(folder):
+        built = run('make', '-C', folder)
+        assert built.returncode == 0 and 'checkout' not in built.stdout, built.stdout
+        return make_info(folder)['esp_metal_rev']
+
+    commit(mine)  # somebody's own repository, with esp-metal unpacked in it
+    early = project('early')
+    assert revision(early) == revision(source / 'templates/starter') == 'unknown'
+    head = commit(source)  # now there is a clone in the same place
+    late = project('late')
+    assert revision(early) == revision(late) == head
+    shutil.rmtree(source / '.git')  # and now a ZIP again, which can have any code
+    assert revision(late) == 'unknown'
+
+
 def check_drivers(tmp):
     """A new project can call the drivers that it was made with, also if its template has some of its own. Nothing is made if that cannot work."""
     for template, chip, drivers, why in (('starter', 's3', 'adc,warp-drive', 'warp-drive'), ('starter', 'c5', 'adc', 'c5'),
@@ -202,7 +234,7 @@ with tempfile.TemporaryDirectory(prefix='new_app_') as tmp, ThreadPoolExecutor(o
     for pair, project in zip(pairs, PROJECTS):
         check(*pair, *project)
     check_refusals(pairs[0][0])
-    for part, *arguments in ((check_moved, pairs[0][0]), (check_drivers,), (check_doctor,), (check_package,)):
+    for part, *arguments in ((check_moved, pairs[0][0]), (check_without_git,), (check_drivers,), (check_doctor,), (check_package,)):
         folder = Path(tmp, part.__name__)
         folder.mkdir()
         part(*arguments, folder)
