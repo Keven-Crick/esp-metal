@@ -46,9 +46,9 @@ You need a XIAO ESP32-S3, a USB cable that carries data, and Chrome or Edge on a
 The page takes snapshots, and between two of them the board does not measure. `APP=live_scope` is a separate program that measures D0 without a gap and sends the samples to the computer meanwhile, up to 83,333 per second. It has no page yet. Like the scope, it can run from RAM and leave the flash alone:
 
 ```bash
-make -C baremetal CHIP=s3 APP=live_scope TARGET=ram
-esptool --chip esp32s3 --port "$PORT" --no-stub --after no-reset load-ram baremetal/build/ebm_s3_live_scope_ram.bin
-python3 -B baremetal/tests/live_report.py "$PORT" --quiet --seconds 60 --save recording
+make -C baremetal CHIP=s3 APP=live_scope TARGET=ram &&
+  esptool --chip esp32s3 --port "$PORT" --no-stub --after no-reset load-ram baremetal/build/ebm_s3_live_scope_ram.bin &&
+  python3 -B baremetal/tests/live_report.py "$PORT" --quiet --seconds 60 --save recording
 ```
 
 This records D0 for a minute into `recording/30_running.ebm1`. Then it provokes two kinds of loss on purpose and checks that they are noticed, and it prints a table. Without `--quiet` the chip makes its own test signal, and D0 has to be open.

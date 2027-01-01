@@ -20,8 +20,8 @@ All results are from one Seeed XIAO ESP32-C5 with the antenna that came with it,
 `APP=live_sdr` turns the board into a receiver for programs that speak `rtl_tcp`. An unmodified `rtl_433` recorded with it. SDR++ and GQRX speak it, too, but have not been tried yet. Every frequency that you pick there tunes the real PLL. It runs only from RAM, so the board's own firmware stays as it is.
 
 ```sh
-make -C baremetal CHIP=c5 APP=live_sdr TARGET=ram OUT=/tmp/c5
-esptool --chip esp32c5 --port "$PORT" --no-stub --after no-reset load-ram /tmp/c5/ebm_c5_live_sdr_ram.bin
+make -C baremetal CHIP=c5 APP=live_sdr TARGET=ram OUT=/tmp/c5 &&
+  esptool --chip esp32c5 --port "$PORT" --no-stub --after no-reset load-ram /tmp/c5/ebm_c5_live_sdr_ram.bin
 python3 -B host/sdr_bridge.py serve --port "$PORT"
 ```
 

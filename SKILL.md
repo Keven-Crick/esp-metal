@@ -22,11 +22,11 @@ bash scripts/bench_backup_flash.sh backup "$PORT" "$CHIP" "$MAC" "$BACKUP"
 
 ## Write flash
 
-Only after the backup: it reads the flash twice and ends with three lines saying `OK`. Writing replaces the boot data, so chip, offset and file have to match. Never write a `_ram.bin`.
+Only after the backup: it reads the flash twice and ends with three lines saying `OK`. Writing replaces the boot data, so chip, offset and file have to match. Never write a `_ram.bin`. Keep the `&&`: after a failed build, an older image can still be there and would be written instead.
 
 ```bash
-make -C baremetal CHIP=s3 APP=starter TARGET=flash
-esptool --chip esp32s3 --port "$PORT" --no-stub write-flash 0x0 baremetal/build/ebm_s3_starter_flash.bin
+make -C baremetal CHIP=s3 APP=starter TARGET=flash &&
+  esptool --chip esp32s3 --port "$PORT" --no-stub write-flash 0x0 baremetal/build/ebm_s3_starter_flash.bin
 ```
 
 * **Other chips:** names and offsets are in [AGENTS.md](AGENTS.md). For the C5, leave `--no-stub` out, as in our test with esptool 4.12.0.
@@ -34,11 +34,13 @@ esptool --chip esp32s3 --port "$PORT" --no-stub write-flash 0x0 baremetal/build/
 
 ## Restore
 
+**Never restore a Heltec V4.3, not even without a reset afterwards:** its own firmware [transmits as soon as it starts](docs/RF_EVIDENCE.md#transmit-protection). Leave `heltec_park` in its flash.
+
 ```bash
 bash scripts/bench_backup_flash.sh restore "$PORT" "$CHIP" "$MAC" "$BACKUP"
 ```
 
-Reset the board afterwards. **Not the Heltec V4.3:** its own firmware [transmits as soon as it starts](docs/RF_EVIDENCE.md#transmit-protection), so leave `heltec_park` in its flash.
+Reset the board afterwards.
 
 ## The programs in this repo
 
