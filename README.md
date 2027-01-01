@@ -55,9 +55,9 @@ Once the chip's boot ROM has loaded your program, only code from this repo and y
 | **Handheld devices** | Drivers for SPI and QSPI displays, one core that draws while the other sends, and I2C for touch. [Display template](templates/gfx_display/main.c), [example](baremetal/apps/game_demo_s3_main.c) |
 | **Synthesizers** | Four voices of sine, square, triangle or noise, each with its own envelope. Out through I2S or a single pin (S3, C3), or the DAC of the classic ESP32. [Calls](baremetal/audio/ebm_audio.h), [template](templates/synth_audio/main.c) |
 | **Audio and DSP processors** | FIR filter, FFT, window and dot product in SIMD, with plain C versions that give the same bits. [Calls](baremetal/dsp/pie_kernels.h), [example](baremetal/apps/pie_dsp_bench_main.c) |
-| **Scientific instruments** | An ADC pin read without gaps, eight lanes at 40 MHz by DMA, and streams to the PC in which a lost block is always noticed. [ADC example](baremetal/apps/live_scope_main.c), [40 MHz example](baremetal/apps/edma40_zero_discard_main.c) |
+| **Scientific instruments** | An ADC pin read without gaps, eight lanes at 40 MHz by DMA, and streams to the PC in which a lost block is always noticed. [ADC](baremetal/drivers/ebm_adc.h), [40 MHz example](baremetal/apps/edma40_zero_discard_main.c) |
 | **Software-defined radios** | Raw I/Q from an ESP32-C5 at 2.4 and 5 GHz, filters for 8 or 16 million samples per second, and a bridge to programs that speak `rtl_tcp`. [Guide](docs/C5_RADIO.md), [example](baremetal/apps/live_sdr_c5_main.c) |
-| **Robots** | Tested register code for motor PWM with dead time, servo pulses, quadrature counting and CAN. So far it runs as self-tests, so you build your driver from it. [PWM](baremetal/drivers/mcpwm_hw.c), [counter](baremetal/drivers/pcnt_hw.c), [CAN](baremetal/drivers/twai_hw.c) |
+| **Robots** | PWM for servos and motor drivers, and analog pins for sensors, are there to call: [PWM](baremetal/drivers/ebm_pwm.h), [ADC](baremetal/drivers/ebm_adc.h). For an H-bridge with dead time, quadrature counting and CAN there is tested register code, so far only as self-tests: [H-bridge](baremetal/drivers/mcpwm_hw.c), [counter](baremetal/drivers/pcnt_hw.c), [CAN](baremetal/drivers/twai_hw.c) |
 | **Hardware that an AI agent controls** | Firmware that answers over USB, and an MCP server for Claude, Cursor or Codex. [Setup](docs/MCP.md) |
 | **Your own firmware** | Six templates, start-up code for six chips, and AES-256, SHA-256 and RSA in hardware. [Steps](#start-in-4-seconds), [templates](templates/) |
 
@@ -140,7 +140,7 @@ Ask Claude, Cursor or Codex: *"My sensor doesn't answer. Scan the I2C bus, look 
 | Tool | What it's for |
 |---|---|
 | `board_status()` | Which boards are connected, and which program has their ports. It opens none |
-| `find()` | Tools, guides and the traps of a chip, by task, chip or driver |
+| `find()` | Tools, guides, C parts to call and the traps of a chip, by task, chip or driver |
 | `run()` | Build, load into RAM, back up, flash, set pins and measure |
 
 The server announces only these three, in about 400 tokens. It writes to flash only with a verified backup and a confirmation. While it loads a board, it keeps other programs off the port: in our test, all 754,788 attempts were refused. So it also works next to [Hardwire](https://github.com/Keven-Crick/hardwire). **[Set it up](docs/MCP.md)**

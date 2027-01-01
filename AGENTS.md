@@ -28,7 +28,7 @@ With [Espressif's compiler](docs/GETTING_STARTED.md) on the `PATH`, that takes a
 | `pie_stream` | `s3` | SIMD, and samples to the PC without loss |
 
 * **Your program is `../my-app/main.c`.** The core stays here: `EBM_ROOT` in the new Makefile points to this folder, so don't move it.
-* **To add a driver,** put its source files into `EXTRA_SRC` and their folders into `EXTRA_INC`, as the [Makefile of game_2d](templates/game_2d/Makefile) does.
+* **To add a driver,** put its source files into `EXTRA_SRC` and the folders of its headers into `EXTRA_INC`, both in `../my-app/Makefile`. For the ADC these are `EXTRA_SRC = drivers/ebm_adc.c` and `EXTRA_INC = -Idrivers`.
 * **`../my-app/README.md` has the commands for your chip:** load, watch, back up, flash.
 
 ## 3. Check it, from RAM first
@@ -77,7 +77,7 @@ Images are called `ebm_<CHIP>_<APP>_ram.bin` and `_flash.bin`. On the C5, the im
 * **USB Serial/JTAG: at most 63 bytes per packet.** A full one of 64 can make the next one late. `text()` and `ebm_usb_write()` already keep to that. [Measurements](docs/USB_THROUGHPUT.md#is-63-bytes-ever-slower)
 * **Two busy cores on the classic ESP32 wait for each other** if both run code from one memory bank. Put `EBM_SRAM0` in front of the second core's copy of the function. In four jobs limited by fetching code, two cores then were 1.98x to 2.00x as fast as one, instead of 1.04x to 1.50x. [How](docs/TOOLKIT_GUIDE.md#8-two-cores-at-full-speed-on-the-classic-esp32-ebm_sram0-appsplit_bank)
 * **Three parts take the same timer:** `irq_start()`, `radio/rx_timing.h` and the DAC of the classic ESP32. Use one at a time.
-* **The ADC fails quietly.** Above 83,333 samples per second, S3 and C3 can repeat or skip samples without an error. Readings are raw codes, not volts. [What happened](docs/BENCH_RESULTS.md#what-happens-above-83333-samples-per-second)
+* **The ADC fails quietly.** Above 83,333 samples per second, S3 and C3 can repeat or skip samples without an error. [ebm_adc.h](baremetal/drivers/ebm_adc.h) keeps below that and gives millivolts. The demos and the MCP server give raw codes, not volts. [What happened](docs/BENCH_RESULTS.md#what-happens-above-83333-samples-per-second)
 * **S3 with 8 MiB of PSRAM:** call `ebm_opi_safe_handoff()` before you stop. Otherwise other firmware can fail until the power has been off.
 * **Classic ESP32, pins such as GPIO26 and GPIO33** ignore the pull-up of `gpio_hal.h`. Use a resistor.
 * **A C5 that no longer starts from flash** has a stuck bus inside. Any firmware can cause that. This brings it back ([why](bench/README.md#when-an-esp32-c5-stops-starting-from-flash)): `esptool --chip esp32c5 --port "$PORT" --no-stub --after watchdog-reset read-mac`
@@ -94,7 +94,7 @@ claude mcp add esp-metal -- python3 -B "$PWD/host/mcp_server.py"
 [Codex, Cursor and others](docs/MCP.md#10-line-client-setup) work the same way. Start your agent where the compiler and the Python with esptool are on the `PATH`, because the server uses both.
 
 * **`board_status()`** lists the boards and who holds their ports. It opens none.
-* **`find(query)`** searches by task, chip or driver. It gives you guides, and the arguments of each tool.
+* **`find(query)`** searches by task, chip or driver. It gives you the C parts that a program can call, each with its header, build command and traps. It also knows the traps of each chip, guides, and the arguments of each tool. [Examples](docs/MCP.md#before-you-write-code-reusable-c-parts-chip-quirks-and-gaps)
 * **`run(name, arguments)`** builds, loads into RAM, backs up, flashes, sets pins and takes captures. `firmware_build` also says whether its image is one that has run on a board (`provenance_level`). `firmware_flash` wants the SHA-256 of a checked backup and `confirm_flash: true`, so ask your user first.
 * **The `esp_*` tools need `mcp_rpc` on the board** (S3, C3 or classic ESP32). Build it with `firmware_build` and load it with `firmware_load_ram`.
 * **`device_busy` means that another program has the port.** The server locks each port that it uses and never takes one away. Don't stop the other program, ask your user.

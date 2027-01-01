@@ -6,7 +6,7 @@ description: Build freestanding ESP32 flash firmware, RAM instruments, USB MCP R
 
 Use one zero-SDK, zero-RTOS, zero-libgcc C99/asm core (`baremetal/`) for permanent `TARGET=flash` firmware and non-destructive `TARGET=ram` load-ram apps. Start with the passive starter. RAM mode writes no flash but changes volatile hardware state.
 
-New here? Read [AGENTS.md](AGENTS.md) first: how to look up what is ready, start a project of its own, check it, and which traps to avoid. With the [MCP server](docs/MCP.md) attached, `find()` searches tools, guides and chip quirks by task, chip or driver, for example `find("driver:gpio chip:s3")`, and `board_status()` shows the boards.
+New here? Read [AGENTS.md](AGENTS.md) first: how to look up what is ready, start a project of its own, check it, and which traps to avoid. With the [MCP server](docs/MCP.md) attached, `find()` searches tools, guides, C parts to call and chip quirks by task, chip or driver, for example `find("driver:gpio chip:s3")`, and `board_status()` shows the boards.
 
 ## Pick the profile
 

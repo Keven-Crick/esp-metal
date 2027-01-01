@@ -1243,6 +1243,7 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
             "At most 8,192 steps. Above 4,882 Hz they get fewer: at 20,000 Hz there are 1,024, and 2,048 on the classic ESP32.",
             "Classic ESP32: a change keeps its channel busy for up to two periods, and the next one waits for that. So change a servo at most 25 times per second.",
             "A pin gives 3.3 V and a few milliamperes. Servos and motors need their own supply, and motors a driver chip.",
+            "The chip has checked this at its own pins. Nobody has connected a light, a servo or a motor yet.",
             "The chip looks at some pins when it starts: the header names them. The flash, USB and the serial port of the PC are refused.",
         ),
     ),
