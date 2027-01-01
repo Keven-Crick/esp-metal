@@ -59,6 +59,7 @@ from mcp_catalog import (  # noqa: E402
     SERVER_INSTRUCTIONS,
     TOP_LEVEL_TOOLS,
     load_firmware_catalog_data,
+    my_app,
     new_app_command,
     query_firmware_catalog,
     resolve_tool,
@@ -1390,7 +1391,7 @@ class EspMcpServer:
                 "field": field,
                 "message": message,
                 "accepted_fields": ["project_dir", "target"],
-                "valid_shape": {"name": "firmware_build", "arguments": {"project_dir": "../my-app", "target": target}},
+                "valid_shape": {"name": "firmware_build", "arguments": {"project_dir": my_app(), "target": target}},
                 "hint": hint,
             }
 

@@ -2678,11 +2678,24 @@ def _from_baremetal(path: Path) -> str:
     return str(path.relative_to("baremetal")) if path.parts[0] == "baremetal" else f"../{path}"
 
 
+def _in_checkout() -> bool:
+    """Whether the server was started in a checkout of this project, where its agent works then. It can be another one than the server's own."""
+    return Path("scripts/new_app.sh").is_file() and Path("baremetal/Makefile").is_file()
+
+
 def _here(path: str) -> str:
-    """What an agent has to type for a file of this project. It works in the folder in which the server was started."""
-    if not (_REPO_ROOT / path).exists():  # uvx and pip leave the scripts out, so they have to come from a clone
-        return f"~/esp-metal/{path}"
-    return path if os.path.samefile(".", _REPO_ROOT) else str(_REPO_ROOT / path)
+    """What an agent has to type for a file of this project."""
+    if _in_checkout():
+        return path
+    # uvx and pip leave the scripts out, so they have to come from a clone.
+    return str(_REPO_ROOT / path) if (_REPO_ROOT / path).exists() else f"~/esp-metal/{path}"
+
+
+def my_app() -> str:
+    """A folder for a new project: beside the checkout in which an agent works, or else in its own folder. That is a complete path, because its
+    shell can be somewhere else than this server. If nobody can write there, or make cannot work with the path, it is in the home folder."""
+    folder = ".." if _in_checkout() else os.getcwd()
+    return str(Path(folder, "my-app")) if os.access(folder, os.W_OK) and re.fullmatch(r"[A-Za-z0-9/._+@-]+", folder) else "~/my-app"
 
 
 def new_app_command(chip: str, template: str = "starter", drivers: list[str] | None = None) -> str:
@@ -2692,13 +2705,13 @@ def new_app_command(chip: str, template: str = "starter", drivers: list[str] | N
     script = _here("scripts/new_app.sh")
     clone = "git clone https://github.com/Keven-Crick/esp-metal ~/esp-metal; " if script.startswith("~") else ""
     names = ",".join(name for name in drivers or [] if name != "core")  # the core is always there
-    return f"{clone}bash {script} ../my-app --chip {chip} --template {template}" + (f" --drivers {names}" if names else "")
+    return f"{clone}bash {script} {my_app()} --chip {chip} --template {template}" + (f" --drivers {names}" if names else "")
 
 
 def _how_to_build(chip: str, drivers: list[str]) -> str:
     steps = f"Build: {new_app_command(chip)} EXTRA_SRC='...' EXTRA_INC='...'."
     if chip in TEMPLATE_CHIPS["starter"]:
-        steps = f"{new_app_command(chip, drivers=drivers)}; run('firmware_build', {{'project_dir': '../my-app', 'target': 'ram'}})."
+        steps = f"{new_app_command(chip, drivers=drivers)}; run('firmware_build', {{'project_dir': '{my_app()}', 'target': 'ram'}})."
     return f"No .c file to read. {steps}"
 
 

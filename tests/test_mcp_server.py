@@ -18,6 +18,7 @@ import threading
 import time
 import tty
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "host"))
@@ -435,19 +436,34 @@ def test_several_drivers_in_one_program() -> None:
 
 
 def test_commands_from_any_folder() -> None:
-    """An agent works where its server was started. That can be another folder, and uvx installs no scripts."""
+    """The commands of a hint have to work as they are, wherever the server was started, and both have to mean the same folder."""
     repo, here = mcp_catalog._REPO_ROOT, os.getcwd()
+    clone = "git clone https://github.com/Keven-Crick/esp-metal ~/esp-metal; bash ~/esp-metal"
     with tempfile.TemporaryDirectory() as tmp:
+        mine, spaces, installed = (Path(os.path.realpath(tmp)) / name for name in ("robot", "my robot", "installed"))
+        for folder in (mine, spaces, installed):  # the last one is the server from uvx, which comes without scripts
+            folder.mkdir()
         try:
-            os.chdir(repo)
-            assert mcp_catalog.new_app_command("s3") == "bash scripts/new_app.sh ../my-app --chip s3 --template starter"
-            os.chdir(tmp)
-            assert mcp_catalog.new_app_command("s3", drivers=["core", "adc", "pwm"]) == f"bash {repo}/scripts/new_app.sh ../my-app --chip s3 --template starter --drivers adc,pwm"
+            for server, started_in, writable, esp_metal, app in (
+                (repo, repo, True, "bash .", "../my-app"),
+                (repo, repo, False, "bash .", "~/my-app"),  # a checkout in / or /opt
+                (repo, mine, True, f"bash {repo}", f"{mine}/my-app"),
+                (installed, mine, True, clone, f"{mine}/my-app"),
+                (installed, mine, False, clone, "~/my-app"),  # many programs start their servers in /
+                (installed, spaces, True, clone, "~/my-app"),  # make cannot work there
+                (installed, repo, True, "bash .", "../my-app"),
+            ):
+                mcp_catalog._REPO_ROOT = server
+                os.chdir(started_in)
+                with mock.patch("os.access", return_value=writable):
+                    hint = mcp_catalog.search_catalog("chip:s3 driver:adc driver:pwm")["hint"]
+                script = f"{esp_metal}/scripts/new_app.sh".replace(" ./", " ")
+                want = f"{script} {app} --chip s3 --template starter --drivers adc,pwm; run('firmware_build', {{'project_dir': '{app}', 'target': 'ram'}})."
+                assert hint == f"No .c file to read. {want}", (hint, want)
+            assert mcp_catalog.new_app_command("p4").startswith("make -C baremetal ")
+            mcp_catalog._REPO_ROOT = repo
+            os.chdir(mine)
             assert mcp_catalog.new_app_command("p4").startswith(f"make -C {repo}/baremetal ")
-            mcp_catalog._REPO_ROOT = Path(tmp) / "installed"
-            mcp_catalog._REPO_ROOT.mkdir()
-            command = mcp_catalog.new_app_command("s3")
-            assert command.startswith("git clone https://github.com/Keven-Crick/esp-metal ~/esp-metal; bash ~/esp-metal/scripts/new_app.sh ../my-app "), command
         finally:
             mcp_catalog._REPO_ROOT = repo
             os.chdir(here)
@@ -1368,6 +1384,7 @@ def test_rpc_check_direct_compatibility_and_crc_fail_closed() -> None:
 
 
 def main() -> None:
+    os.chdir(ROOT)  # as an agent in a checkout: elsewhere, the commands in the answers are longer
     test_initialize_and_static_tools_list()
     test_find_discovery_and_guides()
     test_find_reusable_parts_for_real_questions()
