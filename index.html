@@ -9,10 +9,10 @@
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#000000">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:">
-<title>esp-metal: Get more out of your ESP32</title>
-<meta name="description" content="A lightweight C99 and assembly stack for games, synths, radios and instruments, directly on ESP32 silicon. With live demos in the browser.">
-<meta property="og:title" content="esp-metal: Get more out of your ESP32">
-<meta property="og:description" content="A lightweight C99 and assembly stack for games, synths, radios and instruments, directly on ESP32 silicon. With live demos in the browser.">
+<title>esp-metal: Give your AI coding agent a head start on real hardware</title>
+<meta name="description" content="A bare-metal ESP32 toolkit for AI coding agents and developers: reusable C99 and assembly that has run on real boards, chip quirks, templates and MCP tools. With live demos in the browser.">
+<meta property="og:title" content="esp-metal: Give your AI coding agent a head start on real hardware">
+<meta property="og:description" content="A bare-metal ESP32 toolkit for AI coding agents and developers: reusable C99 and assembly that has run on real boards, chip quirks, templates and MCP tools. With live demos in the browser.">
 <meta property="og:image" content="https://keven-crick.github.io/esp-metal/docs/images/sdr-waterfall.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7'/%3E%3Cpath d='M4 22h6V10h12v12h6' fill='none' stroke='%23ffe600' stroke-width='3'/%3E%3C/svg%3E">
@@ -63,7 +63,7 @@ header .button { height: 36px; padding: 0 14px; border-radius: 9px; font-size: 1
 .hero { display: grid; grid-template-columns: minmax(0, 1fr) 500px; gap: 56px; align-items: center; padding: 44px 0 56px; }
 .hero > div > * + * { margin-top: 22px; }
 .kicker { color: var(--yellow); font: 14px var(--mono); }
-h1 { font-size: clamp(42px, 5.4vw, 74px); font-weight: 700; line-height: 1.02; letter-spacing: -.04em; text-wrap: balance; }
+h1 { font-size: clamp(38px, 4.6vw, 64px); font-weight: 700; line-height: 1.04; letter-spacing: -.04em; text-wrap: balance; }
 .lead { max-width: 34em; color: var(--soft); font-size: 18px; text-wrap: pretty; }
 .go { display: flex; flex-wrap: wrap; gap: 10px; }
 .note { color: var(--muted); font-size: 14px; }
@@ -73,6 +73,7 @@ h1 { font-size: clamp(42px, 5.4vw, 74px); font-weight: 700; line-height: 1.02; l
 .code figcaption b { color: var(--text); font-weight: 500; }
 .code pre { padding: 16px 18px; overflow-x: auto; font: inherit; }
 .code pre + pre { border-top: 1px solid var(--line); color: var(--soft); }
+.code .say { white-space: pre-wrap; -webkit-user-select: all; user-select: all; } /* one click selects the whole sentence */
 .k { color: var(--pink); } .f { color: var(--cyan); } .s { color: var(--yellow); } .n { color: var(--amber); } .d { color: var(--muted); }
 
 section + section { padding-bottom: 60px; }
@@ -99,13 +100,25 @@ h2 { font-size: 24px; font-weight: 650; letter-spacing: -.02em; scroll-margin-to
 .card p { color: var(--soft); font-size: 15px; text-wrap: pretty; }
 .card .button { margin-top: 12px; }
 
-.more { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
-.more a { padding: 15px 20px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
-.more a:hover { border-color: #404040; }
-.more h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 15px; font-weight: 600; }
-.more p { color: var(--muted); font-size: 14px; }
-.more .dim h3 { color: var(--muted); font-weight: 500; }
-.tag { padding: 0 8px; border: 1px solid currentColor; border-radius: 9px; color: var(--amber); font-size: 11px; font-weight: 500; line-height: 17px; }
+.more { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.more a { padding: 17px 20px 18px; border: 1px solid var(--edge); border-radius: 16px; background: var(--panel); }
+.more a:hover { border-color: #404040; background: var(--field); }
+.more h3 { margin-bottom: 3px; font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
+.more p { color: var(--muted); font-size: 14px; text-wrap: pretty; }
+
+.start { display: grid; grid-template-columns: 500px minmax(0, 1fr); gap: 16px; }
+.templates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; overflow: hidden; border: 1px solid var(--edge); border-radius: 16px; background: var(--line); }
+.templates a { display: flex; flex-direction: column; justify-content: center; height: 100%; padding: 14px 20px; background: var(--panel); }
+.templates a:hover { background: var(--field); }
+.templates a:focus-visible { outline-offset: -3px; }
+.templates h3 { font: 600 15px var(--mono); letter-spacing: -.02em; }
+.templates p { color: var(--soft); font-size: 14px; }
+.templates p + p { margin-top: 2px; color: var(--muted); font-size: 12.5px; }
+
+.also { margin-top: 18px; color: var(--muted); font-size: 14px; }
+.also a { color: var(--soft); text-decoration: underline; text-decoration-color: #404040; text-underline-offset: 3px; }
+.also a:hover { color: var(--text); }
+.tag { display: inline-block; margin: 0 4px; padding: 0 8px; border: 1px solid currentColor; border-radius: 9px; color: var(--amber); font-size: 11px; font-weight: 500; line-height: 17px; white-space: nowrap; }
 
 footer { padding: 20px 0 32px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13.5px; }
 
@@ -116,7 +129,8 @@ footer { padding: 20px 0 32px; border-top: 1px solid var(--line); color: var(--m
 @supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: #3a3a3a transparent; } } /* Firefox */
 
 @media (max-width: 1040px) {
-  .hero { grid-template-columns: minmax(0, 1fr); gap: 32px; padding-top: 28px; }
+  .hero, .start { grid-template-columns: minmax(0, 1fr); }
+  .hero { gap: 32px; padding-top: 28px; }
   .values { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 820px) {
@@ -132,7 +146,10 @@ footer { padding: 20px 0 32px; border-top: 1px solid var(--line); color: var(--m
   .lead { font-size: 17px; }
   .go .button { flex: 1; padding: 0 10px; font-size: 15px; }
   .code { font-size: 12.5px; }
-  .code pre + pre { display: none; } /* nobody types that on a phone */
+  .start .code pre + pre { display: none; } /* nobody types that on a phone */
+  .templates a { justify-content: flex-start; padding: 13px 13px 14px; }
+  .templates h3 { font-size: 14px; }
+  .templates p { font-size: 13px; }
   section + section { padding-bottom: 44px; }
   .values a { padding: 13px 13px 15px; }
   .values b { font-size: 24px; }
@@ -143,8 +160,9 @@ footer { padding: 20px 0 32px; border-top: 1px solid var(--line); color: var(--m
   header { gap: 6px; }
   header b { font-size: 15px; }
   header .button { padding: 0 8px; font-size: 12px; }
-  .values { grid-template-columns: minmax(0, 1fr); }
-  .code { font-size: 11.5px; }
+  .values, .templates { grid-template-columns: minmax(0, 1fr); }
+  .code { font-size: 11px; }
+  .code figcaption span { display: none; }
 }
 </style>
 </head>
@@ -158,14 +176,55 @@ footer { padding: 20px 0 32px; border-top: 1px solid var(--line); color: var(--m
 <main>
 <section class="hero">
   <div>
-    <p class="kicker">Bare-metal hardware unlocks. Zero SDK.</p>
-    <h1>Get more out of your ESP32.</h1>
-    <p class="lead">Build games, handhelds, synths, radios, scientific instruments and your own apps with a lightweight C99 and assembly stack, directly on the silicon. No mandatory Arduino, ESP-IDF runtime or RTOS.</p>
-    <p class="go"><a class="button primary" href="https://github.com/Keven-Crick/esp-metal/blob/main/docs/GETTING_STARTED.md">Build your own app</a> <a class="button" href="#demos">Try the live demos</a></p>
+    <p class="kicker">Bare-metal ESP32, without an SDK</p>
+    <h1>Give your AI coding agent a head start on real hardware.</h1>
+    <p class="lead">Build your own firmware from reusable C99 and assembly: fast drivers, SIMD, the quirks of each chip, and MCP tools for the board on your desk. No mandatory Arduino, ESP-IDF runtime or RTOS.</p>
+    <p class="go"><a class="button primary" href="https://github.com/Keven-Crick/esp-metal/blob/main/AGENTS.md">Open AGENTS.md</a> <a class="button" href="#demos">Try the live demos</a></p>
     <p class="note">Runs on ESP32, S3, C3 and C5. Builds for C6 and P4, which no board has run yet.</p>
   </div>
   <figure class="code">
-    <figcaption><b>A whole program</b> 2,944 bytes for a C3</figcaption>
+    <figcaption><b>Tell your agent</b> <span>then it goes like this</span></figcaption>
+<pre class="say">Clone https://github.com/Keven-Crick/esp-metal and read its AGENTS.md. I have an ESP32-S3 and want to build ...</pre>
+<pre><span class="d"># 1. Look up parts and traps</span>
+<span class="f">find</span>(<span class="s">"driver:gpio chip:s3"</span>)
+
+<span class="d"># 2. Start a project of its own</span>
+bash scripts/new_app.sh ../my-app \
+    --chip s3 --template starter
+make -C ../my-app
+
+<span class="d"># 3. Run it from RAM, not from flash</span>
+<span class="f">run</span>(<span class="s">"firmware_load_ram"</span>, {...})</pre>
+  </figure>
+</section>
+
+<section aria-label="Where to start">
+  <div class="more">
+    <a href="https://github.com/Keven-Crick/esp-metal/blob/main/AGENTS.md"><h3>AGENTS.md</h3><p>All that an agent needs in one short read: the steps, the flash offsets and the traps</p></a>
+    <a href="https://github.com/Keven-Crick/esp-metal/blob/main/docs/DEVELOPER_CAPABILITIES.md"><h3>What is ready to call</h3><p>Every part with its header, its chips and what has run on a board. And what is missing</p></a>
+    <a href="https://github.com/Keven-Crick/esp-metal/blob/main/docs/MCP.md"><h3>MCP server</h3><p>Three tools with which an agent looks things up, loads its program and measures on a board</p></a>
+  </div>
+</section>
+
+<section aria-labelledby="unlocked">
+  <div class="title"><h2 id="unlocked">Already worked out, and measured</h2><p class="note">Separate measurements on real boards, pixel fill and display bus with an earlier build. Each links to the details.</p></div>
+  <ul class="values">
+    <li style="--ink: var(--yellow)"><a href="https://github.com/Keven-Crick/esp-metal/blob/main/docs/BENCH_RESULTS.md#1-in-memory-internal-sram-pie-128-bit-simd-vs-scalar-c99-240-mhz-8-x-368-x-32--94208-px"><h3>Pixel fill</h3><b>900.9<small>MPix/s</small></b><p>128-bit SIMD in the S3's internal RAM, 7.7× plain C</p></a></li>
+    <li style="--ink: var(--pink)"><a href="https://github.com/Keven-Crick/esp-metal/blob/main/docs/BENCH_RESULTS.md#3-true-physical-4-wire-co5300-qspi-wire-gpspi2--gdma-pll_clk_80m-368x448--329728-bframe"><h3>Display bus</h3><b>119.6<small>fps</small></b><p>368 × 448 over QSPI. The bus was measured, not the picture</p></a></li>
+    <li style="--ink: var(--amber)"><a href="https://github.com/Keven-Crick/esp-metal/blob/main/docs/TOOLKIT_GUIDE.md#2-gaming-graphics-physical-qspi-display--polyphonic-audio-appgfx_bench-gfx_amoled18-audio_i2c-dac_audio-toolkit_stress"><h3>Synth</h3><b>4<small>voices</small></b><p>Sine, square, triangle and noise, out through I2S, one pin or a DAC</p></a></li>
+    <li style="--ink: var(--cyan)"><a href="https://github.com/Keven-Crick/esp-metal/blob/main/docs/BENCH_RESULTS.md#vector-dsp-kernels-pie_dsp_bench-l3-and-l4"><h3>Dot product</h3><b>29.4×<small>plain C</small></b><p>640 million samples per second. FIR filter 12.6×, window 23.8×</p></a></li>
+    <li style="--ink: var(--green)"><a href="https://github.com/Keven-Crick/esp-metal/blob/main/docs/TOOLKIT_GUIDE.md#8-two-cores-at-full-speed-on-the-classic-esp32-ebm_sram0-appsplit_bank"><h3>Two cores</h3><b>1.98×<small>to 2.00×</small></b><p>Against one core of the classic ESP32, with a code bank for each</p></a></li>
+    <li style="--ink: var(--yellow)"><a href="https://github.com/Keven-Crick/esp-metal/blob/main/docs/USB_THROUGHPUT.md#over-the-other-usb-controller-otg_stream"><h3>Native USB</h3><b>1,024<small>kB/s</small></b><p>From the S3's memory to a PC, with every checksum right</p></a></li>
+    <li style="--ink: var(--amber)"><a href="https://github.com/Keven-Crick/esp-metal/blob/main/docs/BENCH_RESULTS.md#zero-programmed-discard-40-mhz-x-8-xip--hybrid-sram-opi-psram-gdma-edma40_zero_discard-l3--l4"><h3>DMA capture</h3><b>40<small>MHz, 8 lanes</small></b><p>From internal RAM on into PSRAM. The chip recorded its own timers</p></a></li>
+    <li style="--ink: var(--cyan)"><a href="https://github.com/Keven-Crick/esp-metal/blob/main/docs/C5_RADIO.md"><h3>Radio, receive only</h3><b>2.4 + 5<small>GHz</small></b><p>Raw I/Q from a C5, without Espressif's radio library</p></a></li>
+  </ul>
+</section>
+
+<section aria-labelledby="start">
+  <div class="title"><h2 id="start">Or write it yourself, in C</h2><p class="note">Six templates, each below 100 lines. Nobody has seen the game and the display or heard the synth yet: they ran from RAM, with nothing connected.</p></div>
+  <div class="start">
+    <figure class="code">
+      <figcaption><b>A whole program</b> 2,944 bytes for a C3</figcaption>
 <pre><span class="k">#include</span> <span class="s">"ebm.h"</span>
 
 <span class="k">int</span> <span class="f">main</span>(<span class="k">void</span>)
@@ -182,25 +241,21 @@ footer { padding: 20px 0 32px; border-top: 1px solid var(--line); color: var(--m
 <span class="d">$</span> bash scripts/new_app.sh ../my-app \
     --chip c3 --template starter
 <span class="d">$</span> make -C ../my-app</pre>
-  </figure>
-</section>
-
-<section aria-labelledby="unlocked">
-  <div class="title"><h2 id="unlocked">What the silicon gives you</h2><p class="note">Separate measurements on real boards, pixel fill and display bus with an earlier build. Each links to the details.</p></div>
-  <ul class="values">
-    <li style="--ink: var(--yellow)"><a href="https://github.com/Keven-Crick/esp-metal/blob/main/docs/BENCH_RESULTS.md#1-in-memory-internal-sram-pie-128-bit-simd-vs-scalar-c99-240-mhz-8-x-368-x-32--94208-px"><h3>Pixel fill</h3><b>900.9<small>MPix/s</small></b><p>128-bit SIMD in the S3's internal RAM, 7.7× plain C</p></a></li>
-    <li style="--ink: var(--pink)"><a href="https://github.com/Keven-Crick/esp-metal/blob/main/docs/BENCH_RESULTS.md#3-true-physical-4-wire-co5300-qspi-wire-gpspi2--gdma-pll_clk_80m-368x448--329728-bframe"><h3>Display bus</h3><b>119.6<small>fps</small></b><p>368 × 448 over QSPI. The bus was measured, not the picture</p></a></li>
-    <li style="--ink: var(--amber)"><a href="https://github.com/Keven-Crick/esp-metal/blob/main/docs/TOOLKIT_GUIDE.md#2-gaming-graphics-physical-qspi-display--polyphonic-audio-appgfx_bench-gfx_amoled18-audio_i2c-dac_audio-toolkit_stress"><h3>Synth</h3><b>4<small>voices</small></b><p>Sine, square, triangle and noise, out through I2S, one pin or a DAC</p></a></li>
-    <li style="--ink: var(--cyan)"><a href="https://github.com/Keven-Crick/esp-metal/blob/main/docs/BENCH_RESULTS.md#vector-dsp-kernels-pie_dsp_bench-l3-and-l4"><h3>Dot product</h3><b>29.4×<small>plain C</small></b><p>640 million samples per second. FIR filter 12.6×, window 23.8×</p></a></li>
-    <li style="--ink: var(--green)"><a href="https://github.com/Keven-Crick/esp-metal/blob/main/docs/TOOLKIT_GUIDE.md#8-two-cores-at-full-speed-on-the-classic-esp32-ebm_sram0-appsplit_bank"><h3>Two cores</h3><b>1.98×<small>to 2.00×</small></b><p>Against one core of the classic ESP32, with a code bank for each</p></a></li>
-    <li style="--ink: var(--yellow)"><a href="https://github.com/Keven-Crick/esp-metal/blob/main/docs/USB_THROUGHPUT.md#over-the-other-usb-controller-otg_stream"><h3>Native USB</h3><b>1,024<small>kB/s</small></b><p>From the S3's memory to a PC, with every checksum right</p></a></li>
-    <li style="--ink: var(--amber)"><a href="https://github.com/Keven-Crick/esp-metal/blob/main/docs/BENCH_RESULTS.md#zero-programmed-discard-40-mhz-x-8-xip--hybrid-sram-opi-psram-gdma-edma40_zero_discard-l3--l4"><h3>DMA capture</h3><b>40<small>MHz, 8 lanes</small></b><p>From internal RAM on into PSRAM. The chip recorded its own timers</p></a></li>
-    <li style="--ink: var(--cyan)"><a href="https://github.com/Keven-Crick/esp-metal/blob/main/docs/C5_RADIO.md"><h3>Radio, receive only</h3><b>2.4 + 5<small>GHz</small></b><p>Raw I/Q from a C5, without Espressif's radio library</p></a></li>
-  </ul>
+    </figure>
+    <ul class="templates">
+      <li><a href="https://github.com/Keven-Crick/esp-metal/blob/main/templates/starter/main.c"><h3>starter</h3><p>Says hello and reads the temperature sensor</p><p>S3, C3, ESP32, C5, C6</p></a></li>
+      <li><a href="https://github.com/Keven-Crick/esp-metal/blob/main/templates/game_2d/main.c"><h3>game_2d</h3><p>A maze with a scrolling map and coins</p><p>S3</p></a></li>
+      <li><a href="https://github.com/Keven-Crick/esp-metal/blob/main/templates/gfx_display/main.c"><h3>gfx_display</h3><p>Moving pictures for a QSPI or SPI display</p><p>S3</p></a></li>
+      <li><a href="https://github.com/Keven-Crick/esp-metal/blob/main/templates/synth_audio/main.c"><h3>synth_audio</h3><p>Four voices, played from the keyboard</p><p>S3, C3, ESP32</p></a></li>
+      <li><a href="https://github.com/Keven-Crick/esp-metal/blob/main/templates/dualcore_sram0/main.c"><h3>dualcore_sram0</h3><p>The Mandelbrot set, drawn by both cores</p><p>ESP32</p></a></li>
+      <li><a href="https://github.com/Keven-Crick/esp-metal/blob/main/templates/pie_stream/main.c"><h3>pie_stream</h3><p>SIMD, then samples to the PC without loss</p><p>S3</p></a></li>
+    </ul>
+  </div>
+  <p class="also">New to this? <a href="https://github.com/Keven-Crick/esp-metal/blob/main/docs/GETTING_STARTED.md">Getting started</a> leads from a fresh Ubuntu computer to your program on a board.</p>
 </section>
 
 <section aria-labelledby="demos">
-  <div class="title"><h2 id="demos">Live demos, built with the stack</h2><p class="note">They run right here, on a phone too, without a board. To connect one, use Chrome on a computer.</p></div>
+  <div class="title"><h2 id="demos">Live demos, built on the stack</h2><p class="note">They run right here, on a phone too, without a board. To connect one, use Chrome on a computer.</p></div>
   <div class="cards">
     <a class="card" href="web/index.html">
       <span class="shot" style="--w: 173.5%; --x: -37.1%; --y: -9.4%"><img src="docs/images/browser-scope.png" width="1440" height="900" alt="A square wave on the oscilloscope page, with one pulse that is too long marked in red"></span>
@@ -227,11 +282,7 @@ footer { padding: 20px 0 32px; border-top: 1px solid var(--line); color: var(--m
       </div>
     </a>
   </div>
-  <div class="more">
-    <a href="https://github.com/Keven-Crick/esp-metal/tree/main/templates"><h3>Templates and source</h3><p>Six starting points, each below 100 lines</p></a>
-    <a href="https://github.com/Keven-Crick/esp-metal/blob/main/docs/MCP.md"><h3>MCP server for AI agents</h3><p>Lets them build, load and measure on a real board</p></a>
-    <a class="dim" href="web/sense.html"><h3>RF sensing <span class="tag">Computed signals only</span></h3><p>An experiment, never tried in a real room</p></a>
-  </div>
+  <p class="also">Also here, as an experiment: <a href="web/sense.html">RF sensing</a> <span class="tag">Computed signals only</span> Nobody has tried it in a real room.</p>
 </section>
 </main>
 

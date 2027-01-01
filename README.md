@@ -1,12 +1,32 @@
 # esp-metal
 
-### Get more out of your ESP32.
+### Give your AI coding agent a head start on real hardware.
 
-Build games, handheld devices, synthesizers, radios, scientific instruments and custom embedded apps with a lightweight C99 and assembly bare-metal development stack. You get direct silicon access, handwritten 128-bit SIMD, graphics and 4-voice audio, dual-core SRAM bank scaling, DMA, native USB and unlocked radio hardware, with no mandatory Arduino, ESP-IDF runtime or RTOS.
+esp-metal is an open-source, bare-metal ESP32 development toolkit designed for AI coding agents and developers. Build custom firmware using reusable, hardware-tested implementations of performance-critical operations, low-level drivers, silicon-quirk notes and MCP hardware tools, without a mandatory Arduino, ESP-IDF runtime or RTOS.
 
-**[Build your own app](#build-your-own-app)** | **[Try the live demos](https://keven-crick.github.io/esp-metal/)** | [Oscilloscope](https://keven-crick.github.io/esp-metal/web/index.html) | [SDR and waterfall](https://keven-crick.github.io/esp-metal/web/sdr.html) | [Logic analyzer](https://keven-crick.github.io/esp-metal/web/logic.html) | [Download v0.1.0](https://github.com/Keven-Crick/esp-metal/releases/tag/v0.1.0)
+**[For coding agents: AGENTS.md](AGENTS.md)** | **[What is ready to call](docs/DEVELOPER_CAPABILITIES.md)** | [MCP server](docs/MCP.md) | **[Live demos](https://keven-crick.github.io/esp-metal/)** | [Download v0.1.0](https://github.com/Keven-Crick/esp-metal/releases/tag/v0.1.0)
 
-The demos run in your browser, on a phone too. You need no board, and there is nothing to install.
+* **Build faster.** One command starts a project from one of six templates, and it builds in about 4 seconds.
+* **Get more performance.** Handwritten 128-bit SIMD on the ESP32-S3, both cores of the classic ESP32 at full speed, DMA and fast USB.
+* **Work with physical hardware.** Over MCP, an agent can see which boards are connected, load its program into RAM, set pins and take captures.
+* **Check against real measurements and limits.** Each number says which chip it's from and what was measured. Each part says whether it has run on a board.
+* **Stay independent.** Plain C99 and assembly that you can read and change. No libc, no libgcc and no calls into the chip's ROM.
+
+Use it directly in C, or point your coding agent at [`AGENTS.md`](AGENTS.md) and [`SKILL.md`](SKILL.md). It has run on ESP32, S3, C3 and C5 boards. For C6 and P4 it only builds: no board has run it yet.
+
+## Why this saves agents and humans work
+
+Each of these took real boards to find out. You and your agent can start from the answer:
+
+| What we found out | What you get |
+|---|---|
+| **Two cores of the classic ESP32 wait for each other** if both run code from the same memory bank | `EBM_SRAM0` in front of a C function moves it to a second bank. In four jobs limited by fetching code, two cores were then 1.98x to 2.00x as fast as one, instead of 1.04x to 1.50x. [How it works](docs/TOOLKIT_GUIDE.md#8-two-cores-at-full-speed-on-the-classic-esp32-ebm_sram0-appsplit_bank) |
+| **A full USB packet can make the next one late** | Drivers that send 63 bytes per packet instead of 64. On one PC, that made an Arduino program on an S3 2.5 to 3.2 times as fast. On two other connections it cost about the missing byte. Over its second USB controller, the S3 sent 1,024 kB/s to the same PC. [Measurements](docs/USB_THROUGHPUT.md) |
+| **The S3 has a vector unit that plain C doesn't reach** | 128-bit SIMD for graphics, filters, FFT and compression, which you call from C. A dot product is 29.4x and an FIR filter 12.6x as fast as plain C. [Kernels](docs/TOOLKIT_GUIDE.md#9-vector-dsp-kernels-on-the-esp32-s3-dsppie_kernelsh-apppie_dsp_bench) |
+| **Without an SDK, each chip has its own traps at the start** | Start-up code for six chips, tested on four: clocks, watchdogs, core voltage, flash and the factory value of the ADC. Without that value, 0 V would read about 1,960 of 4,095 on an S3. [What went wrong first](docs/BENCH_RESULTS.md#starting-after-a-real-power-up) |
+| **Flash traffic can break a 40 MHz capture into PSRAM** | A program to start from: DMA that begins in internal RAM and goes on in PSRAM, eight lanes at 40 MHz. In 82 of 82 bursts, every pulse that was checked had the right width. The chip recorded its own timers: no external pin has been tested. [Results](docs/BENCH_RESULTS.md#zero-programmed-discard-40-mhz-x-8-xip--hybrid-sram-opi-psram-gdma-edma40_zero_discard-l3--l4) |
+| **The radio of the C5 isn't documented** | A receive-only driver that tunes from 2,096 to 2,826 and from 4,730 to 6,364 MHz, without Espressif's radio library in the image. Signals from outside were shown at 17 frequencies from 2,120 to 2,600.55 MHz, and at 5,220 and 5,745 MHz. [Guide](docs/C5_RADIO.md) |
+| **An agent can't see what a board does** | An [MCP server](docs/MCP.md) with three tools. It builds, loads and measures, and checks each capture, so that a lost or damaged block is always noticed. |
 
 ## Where esp-metal sits
 
@@ -19,7 +39,15 @@ The demos run in your browser, on a phone too. You need no board, and there is n
 
 Once the chip's boot ROM has loaded your program, only code from this repo and your own runs: no libc, no libgcc and no calls back into the ROM. There is no Wi-Fi or Bluetooth stack either. If your project needs one, take one of the other three.
 
-## What you can build
+**Together with an agent,** each has one job:
+
+| | Its job |
+|---|---|
+| **Your coding agent,** such as Claude Code, Codex or Cursor | Understands what you want and writes your program |
+| **esp-metal** | Gives it parts to build from, the traps of each chip, and tools to load and measure on a real board |
+| **[Hardwire](https://github.com/Keven-Crick/hardwire),** if you like | Plans the parts and the wiring. It is a project of its own, and each works without the other |
+
+## What agents and developers can build
 
 | You want to build | What is already here |
 |---|---|
@@ -31,9 +59,11 @@ Once the chip's boot ROM has loaded your program, only code from this repo and y
 | **Software-defined radios** | Raw I/Q from an ESP32-C5 at 2.4 and 5 GHz, filters for 8 or 16 million samples per second, and a bridge to programs that speak `rtl_tcp`. [Guide](docs/C5_RADIO.md), [example](baremetal/apps/live_sdr_c5_main.c) |
 | **Robots** | Tested register code for motor PWM with dead time, servo pulses, quadrature counting and CAN. So far it runs as self-tests, so you build your driver from it. [PWM](baremetal/drivers/mcpwm_hw.c), [counter](baremetal/drivers/pcnt_hw.c), [CAN](baremetal/drivers/twai_hw.c) |
 | **Hardware that an AI agent controls** | Firmware that answers over USB, and an MCP server for Claude, Cursor or Codex. [Setup](docs/MCP.md) |
-| **Your own firmware** | Six templates, start-up code for six chips, and AES-256, SHA-256 and RSA in hardware. [Steps](#build-your-own-app), [templates](templates/) |
+| **Your own firmware** | Six templates, start-up code for six chips, and AES-256, SHA-256 and RSA in hardware. [Steps](#start-in-4-seconds), [templates](templates/) |
 
 There is no finished game or synthesizer in here. These are the parts to build one from, small templates to start with, and programs that exercise them. **[What is ready to call, and what is missing](docs/DEVELOPER_CAPABILITIES.md)**
+
+Also here: GPIO, I2C, SPI, UART, I2S, RMT for LEDs and infrared, hardware crypto and random numbers. Not every chip has every part, so see the [module map](baremetal/PILLARS.md).
 
 ## Measured on real boards
 
@@ -53,7 +83,16 @@ There is no finished game or synthesizer in here. These are the parts to build o
 
 ¹ With the build before the current one. [All results, with their conditions](docs/BENCH_RESULTS.md).
 
-## Build your own app
+## Start in 4 seconds
+
+**With your agent,** give it your idea and this:
+
+```text
+Clone https://github.com/Keven-Crick/esp-metal and read its AGENTS.md.
+I have an ESP32-S3 and want to build ...
+```
+
+**By hand,** with [Espressif's compiler](docs/GETTING_STARTED.md) installed:
 
 ```bash
 git clone https://github.com/Keven-Crick/esp-metal && cd esp-metal
@@ -61,7 +100,7 @@ bash scripts/new_app.sh ../my-app --chip s3 --template starter
 make -C ../my-app
 ```
 
-With [Espressif's compiler](docs/GETTING_STARTED.md) installed, that takes about 4 seconds and gives an image of about 4 KB. Then make `main.c` yours. This is a whole program:
+That takes about 4 seconds and gives an image of about 4 KB. Then make `main.c` yours. This is a whole program:
 
 ```c
 #include "ebm.h"
@@ -90,23 +129,25 @@ int main(void)
 | [`dualcore_sram0`](templates/dualcore_sram0/main.c) | ESP32 | Zooms into the Mandelbrot set on both cores, each with its own code bank |
 | [`pie_stream`](templates/pie_stream/main.c) | S3 | Runs SIMD code, then sends samples to the PC without losing one |
 
+**The game, display and synthesizer templates have run on real boards, but only from RAM and with nothing connected.** `game_2d` drew 761 to 762 pictures per second and `gfx_display` 516 to 536, without sending them to a display. `synth_audio` took 1% of the CPU on the S3, 2% on the C3 and 3% on the classic ESP32. Nobody has seen the picture, tried touch, heard the sound or started them from flash yet.
+
 **New to this?** [Getting started](docs/GETTING_STARTED.md) leads from a fresh Ubuntu computer to your program on a board, command by command.
 
-## What is unlocked
+## Let your agent use a real board
 
-* **Two cores that don't slow each other down.** On the classic ESP32, two cores that run code from the same SRAM bank keep waiting for each other. Put `EBM_SRAM0` in front of a C function, and it moves to a second bank. [How it works](docs/TOOLKIT_GUIDE.md#8-two-cores-at-full-speed-on-the-classic-esp32-ebm_sram0-appsplit_bank)
-* **The vector unit of the ESP32-S3.** Call 128-bit SIMD code for graphics, filters, FFT and compression from plain C. [Kernels](docs/TOOLKIT_GUIDE.md#9-vector-dsp-kernels-on-the-esp32-s3-dsppie_kernelsh-apppie_dsp_bench)
-* **Fast USB.** The second USB controller of the S3 runs without an SDK, and 0.7 to 0.8 seconds after a capture the serial port comes back by itself. On the normal port, sending 63 bytes per packet instead of 64 made an Arduino program 2.5 to 3.2 times as fast, up to 829 KB/s. [Measurements](docs/USB_THROUGHPUT.md)
-* **DMA capture into PSRAM at 40 MHz x 8.** A burst begins in internal RAM and goes on in PSRAM. In 82 of 82 bursts, every pulse that was checked had the right width. The chip recorded its own timers: no external pin has been tested. [Results](docs/BENCH_RESULTS.md#zero-programmed-discard-40-mhz-x-8-xip--hybrid-sram-opi-psram-gdma-edma40_zero_discard-l3--l4)
-* **The radio of the ESP32-C5.** It tunes from 2,096 to 2,826 MHz and from 4,730 to 6,364 MHz without Espressif's radio library in the image, and sends 250,000 samples per second with 8 bits, 480,000 with 4 bits or 1.92 million with 1 bit. Signals from outside have been shown at 17 frequencies from 2,120 to 2,600.55 MHz, and at 5,220 and 5,745 MHz. [Guide](docs/C5_RADIO.md)
-* **The SX1262, far outside its data sheet.** On a Heltec WiFi LoRa 32 V4.3 it locks from 37 to 1,430 MHz and shows signal strength. It has not received an outside signal yet. [Evidence](docs/RF_EVIDENCE.md)
-* **The ADC with its factory calibration.** One pin at up to 83,333 samples per second through DMA. Without the calibration value, 0 V would read about 1,960 of 4,095 on an S3. [Details](docs/TOOLKIT_GUIDE.md#3-interactive-usbuart-mcp-hardware-rpc--static-web-console-appmcp_rpc-hostmcp_serverpy-web)
+Ask Claude, Cursor or Codex: *"My sensor doesn't answer. Scan the I2C bus, look at the signal on the pin and tell me what's wrong."* With an ESP32-S3, an ESP32-C3 or a classic ESP32 on USB, the agent can do that. It can also build your program, load it into RAM, set pins and PWM, and take captures.
 
-Also here: GPIO, I2C, SPI, UART, I2S, RMT for LEDs and infrared, hardware crypto and random numbers. Not every chip has every part, so see the [module map](baremetal/PILLARS.md).
+| Tool | What it's for |
+|---|---|
+| `board_status()` | Which boards are connected, and which program has their ports. It opens none |
+| `find()` | Tools, guides and the traps of a chip, by task, chip or driver |
+| `run()` | Build, load into RAM, back up, flash, set pins and measure |
 
-## Demos and developer tools built with the stack
+The server announces only these three, in about 400 tokens. It writes to flash only with a verified backup and a confirmation. While it loads a board, it keeps other programs off the port: in our test, all 754,788 attempts were refused. So it also works next to [Hardwire](https://github.com/Keven-Crick/hardwire). **[Set it up](docs/MCP.md)**
 
-The examples in these pages are recorded or computed, and each says which. To connect a board, use Chrome on a computer. The pages also work offline: unpack `esp-metal-web.zip` from the [release](https://github.com/Keven-Crick/esp-metal/releases/tag/v0.1.0).
+## Demos built on the stack
+
+They run in your browser, on a phone too. You need no board, and there is nothing to install. The examples in these pages are recorded or computed, and each says which. To connect a board, use Chrome on a computer. The pages also work offline: unpack `esp-metal-web.zip` from the [release](https://github.com/Keven-Crick/esp-metal/releases/tag/v0.1.0).
 
 ### USB oscilloscope
 
@@ -120,17 +161,13 @@ See live what a XIAO ESP32-C5 receives, or look through recorded sweeps of an SX
 
 [![Spectrum and waterfall around 5,280 MHz, recorded with an ESP32-C5](docs/images/sdr-waterfall.png)](https://keven-crick.github.io/esp-metal/web/sdr.html)
 
+The SX1262 of a Heltec WiFi LoRa 32 V4.3 locks from 37 to 1,430 MHz, far outside its data sheet, and shows signal strength. It has not received an outside signal yet. [Evidence](docs/RF_EVIDENCE.md)
+
 ### Logic analyzer
 
 Open recorded bursts of eight channels at 40 MHz. The page measures every pulse, reads SPI, I2C and UART, and exports `.vcd` files. It does not record by itself. **[Open it](https://keven-crick.github.io/esp-metal/web/logic.html)**
 
 [![Eight channels on the logic analyzer page, recorded at 40 MHz](docs/images/logic-analyzer.png)](https://keven-crick.github.io/esp-metal/web/logic.html)
-
-### MCP server for AI agents
-
-Ask Claude, Cursor or Codex: *"My sensor doesn't answer. Scan the I2C bus, look at the signal on the pin and tell me what's wrong."* With an ESP32-S3, an ESP32-C3 or a classic ESP32 on USB, the agent can do that. It can also build your program, load it into RAM, set pins and PWM, and take captures.
-
-The server announces only three tools, about 403 tokens. It writes to flash only with a verified backup and a confirmation. While it loads a board, it keeps other programs off the port: in our test, all 754,788 attempts were refused. So it also works next to [Hardwire](https://github.com/Keven-Crick/hardwire), which plans the wiring. **[Set it up](docs/MCP.md)**
 
 ### An experiment
 
@@ -147,7 +184,7 @@ The server announces only three tools, about 403 tokens. It writes to flash only
 | **ESP32-C6** | None yet, it only builds | 0 of 10 |
 | **ESP32-P4** | None yet, it only builds | 0 of 4 |
 
-That makes 104 images from 28 programs. Building them twice gives the same bytes. [PROVENANCE.md](docs/PROVENANCE.md) lists each one by its SHA-256 and says whether exactly that file has run. The two S3 images that have not are for an AMOLED board. They ran in the build before.
+That makes 104 images from 28 programs, without a ROM call or libgcc in any of them. Building them twice gives the same bytes. [PROVENANCE.md](docs/PROVENANCE.md) lists each one by its SHA-256 and says whether exactly that file has run. The two S3 images that have not are for an AMOLED board. They ran in the build before.
 
 ## Good to know before you start
 
@@ -163,9 +200,9 @@ That makes 104 images from 28 programs. Building them twice gives the same bytes
 
 ## Documentation
 
-* **Start:** [Getting started](docs/GETTING_STARTED.md), [short reference, also for AI agents](SKILL.md), [safety](DISCLAIMER.md)
-* **Build:** [toolkit guide](docs/TOOLKIT_GUIDE.md), [all programs](baremetal/README.md), [module map](baremetal/PILLARS.md), [C99 libraries](docs/LIBRARY_API.md), [register sources](docs/TRM_ZERO_SDK_ANCHORS.md)
-* **Tools:** [oscilloscope](docs/BROWSER_SCOPE.md), [MCP server](docs/MCP.md), [scripts for the bench](bench/README.md), [board files](boards/)
+* **Start:** [for coding agents](AGENTS.md), [getting started](docs/GETTING_STARTED.md), [short reference](SKILL.md), [safety](DISCLAIMER.md)
+* **Build:** [what is ready to call](docs/DEVELOPER_CAPABILITIES.md), [toolkit guide](docs/TOOLKIT_GUIDE.md), [all programs](baremetal/README.md), [module map](baremetal/PILLARS.md), [C99 libraries](docs/LIBRARY_API.md), [register sources](docs/TRM_ZERO_SDK_ANCHORS.md)
+* **Tools:** [MCP server](docs/MCP.md), [oscilloscope](docs/BROWSER_SCOPE.md), [scripts for the bench](bench/README.md), [board files](boards/)
 * **Measurements:** [bench results](docs/BENCH_RESULTS.md), [USB throughput](docs/USB_THROUGHPUT.md), [capture timing](docs/CAPTURE_TIMING.md), [every image by hash](docs/PROVENANCE.md), [external wiring](docs/EXTERNAL_BENCH_WIRING.md)
 * **Radio:** [ESP32-C5 receiver](docs/C5_RADIO.md), [what the radio measurements show](docs/RF_EVIDENCE.md), [timing of received packets](docs/RX_MAC_TIMESTAMPING_RESEARCH.md)
 
