@@ -5,12 +5,15 @@
   radio_samples.py RUN.raw              a report
   radio_samples.py RUN.raw --check      no report on signals from outside. Exit code 1 if a frame is broken, a rate is wrong or a stream has a gap
   radio_samples.py RUN.raw --save DIR   also every recording as complex64, the right way round, with its properties in index.json
+  radio_samples.py RUN.raw --local-ids  also says on stderr which cell and which access point each name in the report stands for
 
 How it knows that a rate is right and no sample is missing: PLL and samples of the board come from the same crystal, of 40 MHz or 48 on the ESP32-C5, and a harmonic of that crystal is in the
 recordings. So that line has to be exactly where the tuning puts it, and has to turn by the same angle from each sample to the next. If a stream comes in blocks with holes
 between them, as on the ESP32-C5, it also has to go on after a hole as if it had turned all the time.
 
-Only what devices send to everybody is decoded: Bluetooth advertising and the beacons of Wi-Fi access points. Addresses and network names are not shown."""
+Only what devices send to everybody is decoded: Bluetooth advertising, the beacons of Wi-Fi access points and the first block that LTE cells broadcast. Addresses and network names
+are not shown. Cells and access points are only called LTE 1 or AP 1, because public maps say where each one stands. --local-ids shows the number of each cell, and the first six
+digits of the SHA-256 of each access point's address. That is for you alone, and so are RUN.raw and the files from --save: everything that was on the air is still in them."""
 import argparse
 import hashlib
 import json
@@ -275,13 +278,15 @@ def carriers(found):
 
 
 def network(here):
-    """What the recordings of one mobile network frequency say, in one line."""
-    d, rate, ticks = here[0], here[0]["rate_hz"], here[0].get("tick_mhz", 16) * 1e6
-    cell = lte_mib.read([((h["first"] - d["first"]) % (1 << 32) / ticks, h["x"]) for h in here], rate, d["center_hz"])
-    return (f"TAKE   {d['tuned_hz'] / 1e6:8.1f} MHz, antenna {d['antenna']}, gain {d['gain']}, {len(here)} x {len(d['x']) / rate * 1e3:.0f} ms, rms {np.sqrt(np.mean([(np.abs(h['x']) ** 2).mean() for h in here]) / 2):.2f}: "
-            f"LTE pattern {cell['times_median']:.1f} times the median. " +
-            (f"Cell {cell['cell']}, {cell['bandwidth_mhz']} MHz wide, {cell['antennas']} antennas, crystal {cell['ppm']:+.2f} ppm, frame {cell['frame_number']}, checksum right"
-             if "mib" in cell else "No cell that can be read"))
+    """The recordings of one mobile network frequency: the number of the cell, and what else lte_mib finds in them."""
+    d, ticks = here[0], here[0].get("tick_mhz", 16) * 1e6
+    return lte_mib.read([((h["first"] - d["first"]) % (1 << 32) / ticks, h["x"]) for h in here], d["rate_hz"], d["center_hz"])
+
+
+def running_name(given, kind, who):
+    """LTE 1, AP 1 and so on, in the order in which they turn up. given: {who: name} of all so far. A hash would hide nothing here. There are only 504 numbers for a cell, and all
+    addresses on the public maps are hashed in no time."""
+    return given.setdefault(who, f"{kind} {sum(name.startswith(kind) for name in given.values()) + 1}")
 
 
 def main():
@@ -289,6 +294,7 @@ def main():
     p.add_argument("run", type=Path)
     p.add_argument("--check", action="store_true")
     p.add_argument("--save", type=Path)
+    p.add_argument("--local-ids", action="store_true")
     a = p.parse_args()
     raw = a.run.read_bytes()
     got = recordings(raw)
@@ -314,6 +320,7 @@ def main():
             print(f"HOLE   {b_['rate']:>8} S/s, {b_['lost']} samples: after it, the phase of the line is {jump:+.1f} degrees from where it should be. One sample more or less would be {one:.0f}")
             if abs(jump) > one / 2:
                 wrong.append(f"stream with {b_['rate']} S/s: a hole has another length")
+    given = {}
     if not a.check:
         sweep = [d for d in got if d["name"] == "sweep"]
         if len(sweep) > 4:
@@ -325,8 +332,13 @@ def main():
             if d["name"] == "take":
                 takes.setdefault((d["tuned_hz"], d["antenna"], d["gain"], d["rate_hz"]), []).append(d)
         with ProcessPoolExecutor(min(4, os.cpu_count() or 1)) as pool:  # up to a minute each
-            for line in pool.map(network, takes.values()):
-                print(line, flush=True)
+            for here, (number_, cell) in zip(takes.values(), pool.map(network, takes.values())):
+                d, said = here[0], "No cell that can be read"
+                if "mib" in cell:
+                    name = running_name(given, "LTE", f"cell {number_} at {d['center_hz'] / 1e6:.1f} MHz")
+                    said = f"{name}, {cell['bandwidth_mhz']} MHz wide, {cell['antennas']} antennas, crystal {cell['ppm']:+.2f} ppm, frame {cell['frame_number']}, checksum right"
+                print(f"TAKE   {d['tuned_hz'] / 1e6:8.1f} MHz, antenna {d['antenna']}, gain {d['gain']}, {len(here)} x {len(d['x']) / d['rate_hz'] * 1e3:.0f} ms, "
+                      f"rms {np.sqrt(np.mean([(np.abs(h['x']) ** 2).mean() for h in here]) / 2):.2f}: LTE pattern {cell['times_median']:.1f} times the median. {said}", flush=True)
         packets = [(d, bluetooth(d)) for d in got if d["name"] == "packet"]
         for mhz in sorted({d["tuned_hz"] for d, _ in packets}):
             here = [b for d, b in packets if d["tuned_hz"] == mhz]
@@ -339,11 +351,11 @@ def main():
             good = [(d, b) for d, b in here if b and b["ok"]]
             print(f"BEACON {mhz / 1e6:.0f} MHz: {len(here)} long signals, {sum(b is not None for _, b in here)} with a Wi-Fi head, {len(good)} with the right checksum, "
                   f"{sum(b.get('kind') == 'beacon' for _, b in good)} of them beacons, from {len({b['who'] for _, b in good})} access points")
-            for who in sorted({b["who"] for _, b in good if "clock_us" in b}):  # the clock that each beacon carries, against the board's
+            for who in dict.fromkeys(b["who"] for _, b in good if "clock_us" in b):  # the clock that each beacon carries, against the board's
                 t = [(d["first"] / d.get("tick_mhz", 16) + b["at"] * 1e6, b["clock_us"], b["interval"]) for d, b in good if b["who"] == who and "clock_us" in b]
                 if len(t) > 1:
                     off = [(q[1] - p[1]) - (q[0] - p[0]) % (2 ** 32 / 16) for p, q in zip(t, t[1:])]
-                    print(f"         {who}: {len(t)} beacons, {t[0][2]} x 1.024 ms apart by their own word. Between them, its clock and the board's differ by {', '.join(f'{o:+.1f}' for o in off)} us")
+                    print(f"         {running_name(given, 'AP', who)}: {len(t)} beacons, {t[0][2]} x 1.024 ms apart by their own word. Between them, its clock and the board's differ by {', '.join(f'{o:+.1f}' for o in off)} us")
     if a.save:
         a.save.mkdir(parents=True, exist_ok=True)
         index = []
@@ -354,6 +366,8 @@ def main():
         (a.save / "index.json").write_text(json.dumps(index, indent=1) + "\n")
     for w in wrong:
         print("WRONG  " + w)
+    for who, name in given.items() if a.local_ids else ():
+        print(f"{name} is {who}", file=sys.stderr)
     return 1 if wrong else 0
 
 

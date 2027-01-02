@@ -8,7 +8,10 @@ Several short recordings count as one long one if it is known when each began. T
 frame number, the only thing in the block that changes, is tried out.
 
 Written from the 3GPP standards TS 36.211 (signals), 36.212 (coding) and 36.331 (contents). It reads nothing but this block, which is meant for everybody. "chance" is how likely
-noise would have given any result at all: 16 bits of checksum and 4 that are always 0 have to be right, and with more than one block also the 8 bits of the frame number."""
+noise would have given any result at all: 16 bits of checksum and 4 that are always 0 have to be right, and with more than one block also the 8 bits of the frame number.
+
+The number of the cell is not in the result, because public maps say where each one stands. --local-ids shows it on stderr. Keep that to yourself, and the recording too: anybody
+can read the number from it."""
 import argparse
 import json
 import sys
@@ -316,7 +319,8 @@ def decode(soft, number, ports):
 
 
 def read(pieces, rate, rf_hz):
-    """pieces: [(when it began in s, samples)], all with one tuning. Returns everything that was found, as a dict. "mib" is only in it if the checksum is right."""
+    """pieces: [(when it began in s, samples)], all with one tuning. Returns the number of the cell, and as a dict everything else that was found. "mib" is only in it if the checksum
+    is right. The number stays outside, so that nobody writes it down together with the rest by mistake."""
     air = Air(pieces, rate)
     first, tries = None, 0
     for times, part, offset, at in find(air, rf_hz):
@@ -324,7 +328,7 @@ def read(pieces, rate, rf_hz):
         air.turn(offset)
         period = HALF * (1 - offset / rf_hz)
         number, second, score, next_ = cell_number(air, part, at, period)
-        out.update(cell=number, cell_score=round(score, 1), next_score=round(next_, 1))
+        out.update(cell_score=round(score, 1), next_score=round(next_, 1))
         for _ in range(3):
             cell = Cell(air, number, at - 832 - (HALF if second else 0), period)
             left = cell.offset()
@@ -343,10 +347,10 @@ def read(pieces, rate, rf_hz):
                 if bits:
                     out.update(mib="".join(map(str, bits)), bandwidth_mhz=BANDWIDTH[bits[0] * 4 + bits[1] * 2 + bits[2]], antennas=ports, frame_number=frame, frames_used=len(soft), tries=tries,
                                chance=float(f"{tries / 2 ** (28 if more > 4 else 20):.0e}"), frame_at_s=round(float(cell.frame_at + 20 * cell.slot * min(soft)) / FS, 6))
-                    return out
+                    return number, out
         air.turn(-offset)
-        first = first or out
-    first["tries"] = tries
+        first = first or (number, out)
+    first[1]["tries"] = tries
     return first
 
 
@@ -355,9 +359,12 @@ def main():
     p.add_argument("recording", type=Path)
     p.add_argument("--rate", type=float, required=True)
     p.add_argument("--freq", type=float, required=True, help="where it was tuned to, in Hz")
+    p.add_argument("--local-ids", action="store_true", help="also show the number of the cell, on stderr")
     a = p.parse_args()
-    got = read([(0.0, np.fromfile(a.recording, np.complex64))], a.rate, a.freq)
+    number, got = read([(0.0, np.fromfile(a.recording, np.complex64))], a.rate, a.freq)
     print(json.dumps(got))
+    if a.local_ids:
+        print(f"This is cell {number}" + ("" if "mib" in got else ", if there is one at all"), file=sys.stderr)
     return 0 if "mib" in got else 1
 
 

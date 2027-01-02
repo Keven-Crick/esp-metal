@@ -12,7 +12,8 @@ IMAGE is ebm_c5_live_sdr_ram.bin. It runs from RAM. Nothing is transmitted, and 
 3. The same lines through rtl_tcp: a program tunes in both bands, and each line has to be where it belongs.
 
 The lines are the board's own, so this shows that the receiver works, not that it hears anything outside. DIR/NAME.ebm has four seconds of each
-format, and DIR/live.json what the board said.
+format, and DIR/live.json what the board said. Keep the recordings to yourself: cells and access points near you can be in them, and those tell where
+you are.
 """
 import argparse
 import json

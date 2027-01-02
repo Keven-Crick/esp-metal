@@ -220,7 +220,7 @@ mkdir run && python3 -B bench/beacon_run.py my_c5.json /tmp/beacon/ebm_c5_rf_rx_
 python3 -B bench/beacon_find.py run
 ```
 
-Edit `CHANNELS` in `beacon_run.py` for your place, with some that nobody uses as controls. The scan needs root. Network names are not stored, and access points only as salted hashes.
+Edit `CHANNELS` in `beacon_run.py` for your place, with some that nobody uses as controls. The scan needs root. Network names are not stored, and access points only as hashes with a salt that is not kept ([why](RADIO.md#on-a-board)).
 
 ### The rhythm of cell towers (tier 2, later confirmed by decoding)
 

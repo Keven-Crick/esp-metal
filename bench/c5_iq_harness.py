@@ -519,7 +519,6 @@ def run_live(args):
     report = {
         "started": utc(),
         "board": board.name,
-        "mac": board.mac,
         "image": str(Path(args.image).resolve()),
         "image_sha256": sha256(args.image),
         "flash_written": False,
@@ -736,7 +735,7 @@ def judge_again(folder, rep, pair):
 def analyze_dir(folder):
     folder = Path(folder)
     rep = json.loads((folder / "c5_iq_report.json").read_text())
-    print(f"board={rep['board']} mac={rep['mac']} ok={rep['ok']} tx_zero={rep['tx_touched_all_zero']} flash_written={rep['flash_written']}")
+    print(f"board={rep['board']} ok={rep['ok']} tx_zero={rep['tx_touched_all_zero']} flash_written={rep['flash_written']}")
     cal = rep.get("cal_regression", {})
     print(f"cal_regression locks_pass={cal.get('locks_pass')} pwr_pass={cal.get('pwr_pass')}")
     wc = rep.get("window_char", {})

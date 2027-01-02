@@ -62,7 +62,9 @@ Three programs in `bench/firmware` check a board. They run only from RAM, so its
 python3 -B bench/radio_samples.py RUN.raw    # what the last two have sent
 ```
 
-It checks each recording and decodes what is meant for everybody: Wi-Fi beacons, Bluetooth advertising, and the broadcast channel of LTE. It shows no addresses and no network names. It needs NumPy and SciPy.
+It checks each recording and decodes what is meant for everybody: Wi-Fi beacons, Bluetooth advertising, and the broadcast channel of LTE. It needs NumPy and SciPy.
+
+**A recording gives away where it was made,** because public maps say where cells and Wi-Fi access points stand. So the report shows no addresses and no network names, and calls cells and access points only `LTE 1` or `AP 1`. With `--local-ids` it also says on stderr which ones they are. Keep that to yourself, and the recordings too: anybody can decode them again.
 
 **How it knows that no sample is missing:** PLL and samples come from the same crystal, and one of its harmonics is in the recording. So that line has to turn by the same angle from each sample to the next. The driver has a check of its own: 1,300 times in a second, the ESP32-S3 and C6 compare how far the samples have come with the clock.
 

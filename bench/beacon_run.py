@@ -7,7 +7,8 @@
 
 The image runs from RAM, so flash is never written. Before and after every sweep the host's Wi-Fi card does
 a passive scan (it listens, it sends nothing) and reports each access point's channel and beacon clock.
-Network names are not kept, and other people's access points are stored only as a short salted hash.
+Network names are not kept, and other people's access points are stored only as a short hash with a salt
+that is not kept.
 """
 import argparse
 import hashlib
@@ -170,7 +171,7 @@ def main():
     os.umask(0o077)
     out = Path(args.out)
     board = Board(args.board, out)
-    meta = {"started": utc(), "board": board.name, "mac": board.mac, "image_sha256": sha256(args.image),
+    meta = {"started": utc(), "board": board.name, "image_sha256": sha256(args.image),
             "flash_written": False, "channels": channels, "utc_minus_boottime_s": time.time() - boottime(),
             "host_clock": [host_clock()], "sweeps": []}
     try:
