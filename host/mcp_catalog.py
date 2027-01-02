@@ -525,7 +525,7 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
         doc_ref=_READY,
         keywords="hello world boot serial console print log key keyboard time millis micros wait tsens main skeleton",
         drivers=("serial", "tsens"),
-        chips={"s3": "L5", "c3": "L4", "esp32": "L4", "c5": "L4", "c6": "L2", "p4": "L2"},
+        chips={"s3": "L5", "c3": "L4", "esp32": "L4", "c5": "L4", "c6": "L3", "p4": "L2"},
         header="baremetal/core/ebm.h",
         sources=("baremetal/core/boot.c", "baremetal/core/serial.c", "baremetal/core/sensor.c"),
         signatures=(
@@ -1823,9 +1823,9 @@ CHIP_PROFILES: dict[str, ChipProfile] = {
         name="ESP32-C6",
         cpu="RISC-V (RV32IMAC), one core here, 160 MHz",
         memory="RAM: 64 KiB for code, 128 KiB for data and stack. Flash image: code and constants 24 KiB together, 56 KiB with XIP_OFF=0xe000",
-        tested_on="Only its start-up code, on one Seeed XIAO ESP32-C6",
+        tested_on="Seeed XIAO ESP32-C6, only the starter and only from RAM",
         quirks=(
-            "Only the start-up code has run on an ESP32-C6: one board, from RAM. Treat everything else as untested.",
+            "Only the starter has run on an ESP32-C6: one board, from RAM. Treat everything else as untested.",
             "Only starter, mcp_rpc, sdr_dsp_bench, rf_sense and rx_timing build for it. Its own functions are in baremetal/c6/ebm_c6.h.",
         ),
         doc_ref="docs/BENCH_RESULTS.md#evidence-by-chip-and-mode",

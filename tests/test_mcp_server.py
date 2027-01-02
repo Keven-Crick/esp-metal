@@ -359,7 +359,7 @@ def test_find_reusable_parts_for_real_questions() -> None:
     assert all("s3" in c["chips"] for c in answer["capabilities"]) and "driver:<id>" in answer["hint"]
     assert parts("chip:c5 driver:i2c-master")["i2c-master"]["not_on"] == ["c5"]
     assert not parts("chip:h2") and "for h2" in _find("chip:h2")["hint"]
-    assert all(c["images_that_ran_on_a_board"].startswith("0 of") for c in _find("esp32-c6 or esp32-p4")["chips"])
+    assert [c["images_that_ran_on_a_board"].split()[0] for c in _find("esp32-c6 or esp32-p4")["chips"]] == ["1", "0"]
 
     # Even with everything in it, an answer fits into one message, and it names the parts that did not get in.
     assert [c["chip"] for c in _find("chip:s3 chip:c5", detail="full")["chips"]] == ["s3", "c5"]

@@ -65,8 +65,8 @@ bafa7de973d33a6092de2441d819c7047347ef7a1b8a84f67931c650b3448d44  ebm_c6_rf_sens
 bd519ef5ed0af32eca4bdd6d704ce008a04430a4228fe8f0a13f7154578f40d7  ebm_c6_rx_timing_ram.bin               [L2]
 54e6f74b18afad759b08cf6b13c788f0a6021af0c78bad13508e1200df85b40e  ebm_c6_sdr_dsp_bench_flash.bin         [L2]
 e8499174ab79e4ec257f5e5e370a71f29ee156e40fea5ca54bcae1a3cd501a73  ebm_c6_sdr_dsp_bench_ram.bin           [L2]
-8dd4e2b125f4f2c6cb655bb6b6b829db730c80f421d9e568eb8de2708812408a  ebm_c6_starter_flash.bin               [L2]
-5a34dd3a2efa172ca5ae799173126c27637b7b74ed63ecd6894b9cc248ff5da0  ebm_c6_starter_ram.bin                 [L2]
+021011414480c4ad6ec98396a01535eae85d56558f3bce5d8ba56b2ab76f9be9  ebm_c6_starter_flash.bin               [L2]
+eb27445b1b48141ecbd92d91175a07af3cd1dc01d20e6722052e6f3d4373b050  ebm_c6_starter_ram.bin                 [L3]
 52c6d8d4e392cb9ac3497505853919f17880e4f1bf6ff8943230999fa53e24ca  ebm_esp32_accel_suite_flash.bin        [L4]
 001c7d49764be7f108babc08192d5e25f16cbbcfb4b865d563a91bc879958703  ebm_esp32_accel_suite_ram.bin          [L3]
 9261ff3ac28dfe65a5bc1132d6588573f3318a49b7fb676c9d33f9793607c069  ebm_esp32_dac_audio_flash.bin          [L4]
@@ -141,7 +141,8 @@ Every image above with `L3` or higher ran on a real board as exactly this file: 
 | `esp32_starter`, `esp32_instrument` | AITRIP ESP-WROOM-32 |
 | `esp32_dac_audio`, `esp32_mcp_rpc`, `esp32_accel_suite`, `esp32_split_bank`, `esp32_split_bank_bench`, `esp32_rf_sense` | Another classic ESP32 board (ESP32-D0WD-V3, revision 3.1) |
 | `c5_*` | Seeed XIAO ESP32-C5 |
-| `c6_*`, `p4_*` | **None.** They are only built |
+| `c6_starter` from RAM | Seeed XIAO ESP32-C6 |
+| All other `c6_*`, `p4_*` | **None.** They are only built |
 
 Afterwards every board got its own firmware back. A comparison byte for byte or the chip's own checksum of the whole flash confirmed it. The Heltec keeps `heltec_park` in flash, because its own firmware [transmits as soon as it starts](RF_EVIDENCE.md#transmit-protection).
 

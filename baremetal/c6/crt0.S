@@ -5,7 +5,7 @@
  *   CSR 0x7E0 (mpcer): bit 0 selects CPU cycle count
  *   CSR 0x7E1 (mpcmr): bit 0 COUNT_EN=1, bit 1 COUNT_SAT=0 (free-running wrap)
  *   CSR 0x7E2 (mpccr): 32-bit machine cycle counter
- * Interrupts are masked via mstatus.MIE (CSR 0x300 bit 3) without touching a separate mie CSR. */
+ * Interrupts are masked via mstatus.MIE (CSR 0x300 bit 3). irq.c sets the bit for its own one in the mie CSR. */
 .section .entry,"ax",@progbits
 .global _start
 .type _start,@function

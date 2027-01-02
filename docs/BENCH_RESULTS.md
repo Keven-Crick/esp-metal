@@ -9,7 +9,7 @@
    * **True physical 4-wire `CO5300` QSPI wire (`s3_gfx_amoled18`, `368x448` = `329,728 B`/frame):** Dual-core overlapped `CPU1 PIE || CPU0 GDMA` reaches **`30.14 FPS` @ `20 MHz`** (`9.938 MB/s`), **`60.13 FPS` @ `40 MHz`** (`19.825 MB/s`), and **`119.60 FPS` @ `80 MHz`** (**`39.436 MB/s` = `98.59%` of `40 MB/s` wire ceiling**, `1 us` CPU0 wait, `0` GDMA errors across `1,044` transfers/boot). Electrical/GDMA wire throughput and live `6/6` `I2C0` hardware slaves verified; no camera/eye inspection of pixels on glass.
    * **All `gfx_amoled18` figures come from the build before the current one** (`8abd5554...` from RAM, `55f8af14...` from flash). Its board was not available for the current images. They differ only in shared code: start-up, temperature limit, the USB name in the ID line and a compiler flag.
 3. **3-chip live USB/UART MCP hardware RPC (`mcp_rpc`) & Web Serial caveat:** All three chip families (`ESP32-S3`, `$3` `ESP32-C3`, and classic `ESP32 LX6`) carry live physical `L3` RAM and `2x L4` flash boot (after a hard reset) silicon receipts over real stdio JSON-RPC 2.0 via pure-stdlib `host/mcp_server.py`. The static browser console (`web/index.html`) decodes real silicon `EBM1` captures offline and matches `esptool` wire bytes against a mock ROM. **From Chrome it has loaded four real boards: a classic ESP32, a XIAO ESP32-S3, an ESP32-C3 and a XIAO ESP32-C5** ([below](#loading-a-board-from-chrome)).
-4. **Levels are per image and per exact hash:** 88 of the 90 zero-SDK images (28 apps) for four chip families have run on a real board as exactly the files in the [table below](#memory-by-image). 46 ran from RAM (`L3`). 42 booted from flash after at least two separate hard resets (`L4`), one of them on two boards (`L5`). The two `gfx_amoled18` images have only run in the build before. The boards are two Seeed XIAO ESP32-S3, a Heltec WiFi LoRa 32 V4.3 (ESP32-S3R2 version), an ESP32-C3 board, two classic ESP32 boards and a Seeed XIAO ESP32-C5. The ten ESP32-C6 and the four ESP32-P4 images are only built (`L2`), like the CMake library scaffolds for C6, C5, H2 and P4 and the RP2350 reference. See [PROVENANCE.md](PROVENANCE.md).
+4. **Levels are per image and per exact hash:** 88 of the 90 zero-SDK images (28 apps) for four chip families have run on a real board as exactly the files in the [table below](#memory-by-image). 46 ran from RAM (`L3`). 42 booted from flash after at least two separate hard resets (`L4`), one of them on two boards (`L5`). The two `gfx_amoled18` images have only run in the build before. The boards are two Seeed XIAO ESP32-S3, a Heltec WiFi LoRa 32 V4.3 (ESP32-S3R2 version), an ESP32-C3 board, two classic ESP32 boards and a Seeed XIAO ESP32-C5. Of the ten ESP32-C6 images, only the starter has run, from RAM (`L3`). The other nine and the four ESP32-P4 images are only built (`L2`), like the CMake library scaffolds for C6, C5, H2 and P4 and the RP2350 reference. See [PROVENANCE.md](PROVENANCE.md).
 5. **Radio claims have their own scale:** oscillator lock, response, reception, decode and sensitivity are kept apart in [RF_EVIDENCE.md](RF_EVIDENCE.md).
 
 ## Evidence by chip and mode
@@ -22,11 +22,11 @@ L0 proposed; L1 source only; L2 built or cross-compiled; L3 checked on one devic
 | ESP32 LX6 | 8 of 8 apps L4 | 8 of 8 apps L3 | L3 | L2 |
 | ESP32-C3 | 12 of 12 apps L4 | 12 of 12 apps L3 | L3 | L2 |
 | ESP32-C5 | 4 of 4 apps L4 | 7 of 7 apps L3. Three of them receive, and only run from RAM | L0 | L2 |
-| ESP32-C6 | 5 apps L2, none has run | 5 apps L2, none has run | L0 | L2 |
+| ESP32-C6 | 5 apps L2, none has run | 1 of 5 apps L3: `starter`. The others are L2 and have not run | L0 | L2 |
 | ESP32-P4 | 2 apps L2, none has run | 2 apps L2, none has run | L0 | L2 |
 | ESP32-H2 | L0 | L0 | L0 | L2 |
 
-**ESP32-C6:** on 1 January 2027, its start-up code ran on a chip for the first time: on one Seeed XIAO ESP32-C6 (revision 0.1), from RAM, in programs that are not in this repository. At first it stopped before `main()`, because the bus to the analog part hung when it ran from the crystal. Since the fix it gets the 160 MHz of the PLL, as in ESP-IDF. Then three programs ran to their end, and the CPU ran at 160.00 MHz. In this repository, the PLL now also gets its power before the bus takes its clock, as on the ESP32-C5. This order, and the ten images below, have not run on a chip yet. Nobody has tried a start from flash, a real power-up or another board either.
+**ESP32-C6:** on 1 January 2027, its start-up code ran on a chip for the first time: on one Seeed XIAO ESP32-C6 (revision 0.1), from RAM, in programs that are not in this repository. At first it stopped before `main()`, because the bus to the analog part hung when it ran from the crystal. Since the fix it gets the 160 MHz of the PLL, as in ESP-IDF. Then three programs ran to their end, and the CPU ran at 160.00 MHz. The PLL now also gets its power before the bus takes its clock, as on the ESP32-C5. On 2 January, the starter ran in exactly this order. At first its timer interrupt never came: on an ESP32-C6, an interrupt has to be enabled in the interrupt controller and also in the CPU's own `mie` register, which an ESP32-C3 does not have. Since that fix, `irq_test()` passes with 32 interrupts in 32.5 ms, and the image below printed its uptime for 10 s. The other nine images have not run on a chip yet. Nobody has tried a start from flash, a real power-up or another board either.
 
 For every RAM image that ran, the whole flash was compared before and after, except for `heltec_park`, `split_bank` and `split_bank_bench`. None of these three contains code that writes flash. On S3 and C3 the core voltage was put back to its power-up setting before each run, because a USB reset keeps what the firmware before had set.
 
@@ -79,8 +79,8 @@ All 104 `ebm_*.bin` images, in bytes. Two builds of each are bit-identical (`312
 | c6_rx_timing_ram | L2 | 21920 | 20784 | 1056 | 3104 | 8192 | 0 | 0 | 0 | 0 |
 | c6_sdr_dsp_bench_flash | L2 | 28736 | 17392 | 864 | 42816 | 8192 | 176 | 64 | 0 | 0 |
 | c6_sdr_dsp_bench_ram | L2 | 18000 | 17072 | 848 | 42816 | 8192 | 0 | 0 | 0 | 0 |
-| c6_starter_flash | L2 | 28736 | 4976 | 256 | 3104 | 8192 | 176 | 64 | 0 | 0 |
-| c6_starter_ram | L2 | 4976 | 4656 | 240 | 3104 | 8192 | 0 | 0 | 0 | 0 |
+| c6_starter_flash | L2 | 28736 | 4992 | 256 | 3104 | 8192 | 176 | 64 | 0 | 0 |
+| c6_starter_ram | L3 | 4992 | 4672 | 240 | 3104 | 8192 | 0 | 0 | 0 | 0 |
 | esp32_accel_suite_flash | L4 | 41024 | 22192 | 1968 | 32896 | 16384 | 1936 | 64 | 0 | 0 |
 | esp32_accel_suite_ram | L3 | 23120 | 21168 | 1872 | 32896 | 16384 | 0 | 0 | 0 | 0 |
 | esp32_dac_audio_flash | L4 | 24640 | 16672 | 1952 | 5408 | 16384 | 1936 | 64 | 0 | 0 |

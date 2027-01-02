@@ -22,7 +22,7 @@ Its `main.c` already includes the three headers. `make -C ../my-app` builds it, 
 * **Check against real measurements and limits.** Each number says which chip it's from and what was measured. Each part says whether it has run on a board.
 * **Stay independent.** Plain C99 and assembly that you can read and change. No libc, no libgcc and no calls into the chip's ROM.
 
-It has run on ESP32, S3, C3 and C5 boards. On a C6, only the start-up code has run, on one board and from RAM. For the P4 it only builds.
+It has run on ESP32, S3, C3 and C5 boards. On a C6, only the starter has run, on one board and from RAM. For the P4 it only builds.
 
 ## What real boards taught us
 
@@ -184,7 +184,7 @@ Open recorded bursts of eight channels at 40 MHz. The page measures every pulse,
 | **ESP32-C3** | An ESP32-C3 board | 24 of 24 |
 | **ESP32** (classic) | Two boards, one of them an ESP-WROOM-32 | 16 of 16 |
 | **ESP32-C5** | Seeed XIAO ESP32-C5 | 11 of 11 |
-| **ESP32-C6** | Only the start-up code, on one Seeed XIAO ESP32-C6 | 0 of 10 |
+| **ESP32-C6** | Seeed XIAO ESP32-C6, only the starter and only from RAM | 1 of 10 |
 | **ESP32-P4** | None yet, it only builds | 0 of 4 |
 
 That makes 104 images from 28 programs. Building them twice gives the same bytes. [PROVENANCE.md](docs/PROVENANCE.md) lists each one by its SHA-256 and says whether exactly that file has run. The two S3 images that have not are for an AMOLED board. They ran in the build before.

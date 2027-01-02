@@ -4,7 +4,8 @@
  *   - PCR_TIMERGROUP0_CONF_REG (0x6009603C), PCR_TIMERGROUP0_TIMER_CLK_CONF_REG (0x60096040, XTAL=40MHz)
  *   - TIMG0 (0x60008000): T0CONFIG=+0x00 (DIVIDER=40 => 1 MHz), INT_ENA=+0x70, INT_RAW=+0x74, INT_CLR=+0x7C
  *   - PCR_INTMTX_CONF_REG (0x60096090), INTMTX_CORE0_TG0_T0_INTR_MAP_REG (0x600100CC)
- *   - PLIC_MX (0x20001000): ENABLE=+0x00, TYPE=+0x04, PRI1=+0x14, THRESH=+0x90 (soc/plic_reg.h) */
+ *   - PLIC_MX (0x20001000): ENABLE=+0x00, TYPE=+0x04, PRI1=+0x14, THRESH=+0x90 (soc/plic_reg.h)
+ *   - CSR mie (0x304): an interrupt also has to be enabled in the CPU, with its own bit (ESP32-C6 TRM v1.2, page 55) */
 #include "ebm_c6.h"
 
 #define TG0_CFG   REG(C6_TIMG0_BASE + 0x00u)
@@ -21,7 +22,7 @@ volatile u32 ebm_irq_ticks;
 
 static void mask_cpu(void)
 {
-    __asm__ volatile("csrci mstatus, 8" ::: "memory");
+    __asm__ volatile("csrci mstatus, 8; csrwi mie, 0" ::: "memory");
     REG(C6_PLIC_MXINT_ENABLE) = 0u;
     c6_fence();
 }
@@ -35,6 +36,7 @@ static void route_cpu(void)
     REG(C6_PLIC_MXINT_PRI(1u)) = 2u;                /* priority 2 */
     REG(C6_PLIC_MXINT_THRESH) = 1u;                 /* accept priority > 1 */
     REG(C6_PLIC_MXINT_ENABLE) = C6_BIT(1);          /* enable CPU intr 1 */
+    __asm__ volatile("csrwi mie, 2" ::: "memory");  /* and once more in the CPU itself. Unlike an ESP32-C3, it has this register */
     c6_fence();
 }
 
