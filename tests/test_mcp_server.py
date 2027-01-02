@@ -11,6 +11,7 @@ import io
 import json
 import os
 import re
+import select
 import struct
 import subprocess
 import sys
@@ -1104,6 +1105,20 @@ def test_flock_and_tiocexcl_contention_and_board_status() -> None:
         finally:
             fcntl.flock(holder_fd, fcntl.LOCK_UN)
             os.close(holder_fd)
+
+        # The same if a program has it open without a lock. What it has sent and the board has not read yet is still there afterwards.
+        with subprocess.Popen(["sleep", "60"], stdin=slave) as other:
+            os.write(slave, b"x" * 9000)
+            sc = srv.handle({
+                "jsonrpc": "2.0", "id": 52, "method": "tools/call",
+                "params": {"name": "run", "arguments": {"name": "esp_temp", "arguments": {"port": pty_path}}},
+            })["result"]["structuredContent"]
+            other.kill()
+        assert sc["code"] == "device_busy" and sc["holder"]["pid"] == other.pid, sc
+        left = 0
+        while select.select([master], [], [], 0.2)[0]:
+            left += len(os.read(master, 65536))
+        assert left == 9000, left
 
         # Once released, PosixSerialTransport acquires flock + TIOCEXCL, blocks a second opener,
         # and restores VMIN=1 on close.

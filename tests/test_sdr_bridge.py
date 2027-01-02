@@ -316,8 +316,11 @@ def test_live(program, folder):
                     assert "REFUSED lo_mhz=3500.0" in str(error), error
                 assert source.missing == source.scanner.damaged == 0, (source.missing, source.scanner.damaged, said)
         # The bridge as a process of its own, on a board that has said long ago who it is, and at 100 MHz, which is out of its reach
-        server = subprocess.Popen([sys.executable, "-uB", sdr_bridge.__file__, "serve", "--port", os.ttyname(line), "--listen", "127.0.0.1:0"],
-                                  stdout=subprocess.PIPE, text=True)
+        command = [sys.executable, "-uB", sdr_bridge.__file__, "serve", "--port", os.ttyname(line), "--listen", "127.0.0.1:0"]
+        refused = subprocess.run(command, capture_output=True, text=True, timeout=20)  # because this test has the port open as well
+        assert refused.returncode == 2 and f"busy. Another program is using it (device open). PID {os.getpid()}" in refused.stderr, refused
+        server = subprocess.Popen(command, stdout=subprocess.PIPE, text=True, pass_fds=(line,))
+        os.close(line)  # from now on, only the bridge has it
         try:
             port = next(int(text.split(":")[1].split(",")[0]) for text in server.stdout if text.startswith("rtl_tcp server"))
             with connect(("127.0.0.1", port)) as program, program.makefile("rb") as f:

@@ -105,7 +105,7 @@ def verify_ebm1_bytes(raw: bytes) -> tuple[int, list[int]]:
 
 
 class DeviceBusyError(OSError):
-    """Raised fail-closed when another program holds flock or TIOCEXCL on a serial port."""
+    """Raised fail-closed when another program holds flock or TIOCEXCL on a serial port, or has it open without a lock."""
 
     def __init__(
         self,
@@ -119,6 +119,10 @@ class DeviceBusyError(OSError):
         self.realpath = realpath
         self.holder = holder
         self.reason = reason
+
+    def __str__(self) -> str:
+        who = f" PID {self.holder['pid']}, {self.holder['comm']}" if self.holder else ""
+        return f"{self.port} is busy. {self.reason}{who}"
 
 
 class SerialTimeoutError(TimeoutError):
@@ -240,6 +244,7 @@ def _read_sysfs_usb(realpath: str) -> dict[str, Any]:
 def _lock_port(port: str) -> int | None:
     """Open a serial port and lock it, first with flock, then with TIOCEXCL, so that nobody else can open it.
 
+    Raises DeviceBusyError if another program has it locked, or already had it open without a lock, as far as /proc shows that.
     Leaves the terminal settings alone, so a port that turns out to be busy is not disturbed. Returns None on Windows, where
     an open port is exclusive anyway.
     """
@@ -265,17 +270,30 @@ def _lock_port(port: str) -> int | None:
         raise DeviceBusyError(
             port, realpath, holders[0] if holders else None, f"Another program is using it ({how})."
         ) from None
+    # Nobody can open the port any more, but somebody may have had it open before, without a lock.
+    realpath = os.path.realpath(port)
+    others = [h for h in _inspect_proc_locks(realpath) if h["pid"] != os.getpid()]
+    others = others or _inspect_proc_openers(realpath, skip_pid=os.getpid())
+    if others:
+        try:
+            fcntl.ioctl(fd, termios.TIOCNXCL)  # it would stay for as long as the other program has the port open
+        except OSError:
+            pass
+        os.close(fd)
+        raise DeviceBusyError(port, realpath, others[0], "Another program is using it (device open).")
     return fd
 
 
-def _unlock_port(fd: int, *, vmin1: bool = True) -> None:
-    """Set VMIN=1 (like 'stty min 1', so that Chrome's Web Serial keeps seeing the port), then unlock and close it."""
+def _unlock_port(fd: int) -> None:
+    """Set VMIN=1 (like 'stty min 1', so that Chrome's Web Serial keeps seeing the port), then unlock and close it.
+
+    Only for a port from _lock_port(), which no other program has open: tcflush() throws away what anybody has sent.
+    """
     try:
-        if vmin1:
-            termios.tcflush(fd, termios.TCOFLUSH)  # what the board has not read. Otherwise close() waits up to 30 s for it
-            attrs = termios.tcgetattr(fd)
-            attrs[6][termios.VMIN], attrs[6][termios.VTIME] = 1, 0
-            termios.tcsetattr(fd, termios.TCSANOW, attrs)
+        termios.tcflush(fd, termios.TCOFLUSH)  # what the board has not read. Otherwise close() waits up to 30 s for it
+        attrs = termios.tcgetattr(fd)
+        attrs[6][termios.VMIN], attrs[6][termios.VTIME] = 1, 0
+        termios.tcsetattr(fd, termios.TCSANOW, attrs)
     except (OSError, termios.error):
         pass  # the board is gone
     try:
@@ -305,13 +323,6 @@ class _PortLock:
         fd = _lock_port(self.port)
         if fd is None:  # pragma: no cover - non-POSIX fallback
             return
-        # Nobody can open the port any more, but somebody may have had it open before, without a lock.
-        realpath = os.path.realpath(self.port)
-        others = [h for h in _inspect_proc_locks(realpath) if h["pid"] != os.getpid()]
-        others = others or _inspect_proc_openers(realpath, skip_pid=os.getpid())
-        if others:
-            _unlock_port(fd, vmin1=False)
-            raise DeviceBusyError(self.port, realpath, others[0], "Another program is using it (device open).")
         try:
             # Until esptool sets up the port, an echo would send the board's own output back to it.
             attrs = termios.tcgetattr(fd)

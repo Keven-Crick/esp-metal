@@ -50,6 +50,7 @@ except ImportError:
     termios = None  # no serial port on Windows, but recordings work
 
 import ebm_stream
+from mcp_server import _lock_port, _unlock_port
 
 # What the board makes from 16 MS/s, up to what USB has carried. 400000 is 811 KB/s on the wire, and 500000 would be 1014. An
 # ESP32-S3 has reached 935 KB/s on one PC and 629 on another (docs/USB_THROUGHPUT.md), which is enough for 250000.
@@ -130,7 +131,7 @@ class Board:
         self.frames = self.samples = self.missing = 0
         if termios is None:
             raise ValueError("serial ports need Linux or macOS")
-        self.fd = os.open(port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+        self.fd = _lock_port(port)  # not if another program has it open: both would read and write in between each other
         mode = termios.tcgetattr(self.fd)
         mode[0] = mode[1] = mode[3] = 0
         mode[2] = termios.CS8 | termios.CREAD | termios.CLOCAL  # without HUPCL, closing doesn't reset the board
@@ -218,11 +219,7 @@ class Board:
     def close(self):
         self.open = False
         self.thread.join()
-        try:
-            termios.tcflush(self.fd, termios.TCOFLUSH)  # what the board has not read. Otherwise close() waits up to 30 s for it
-        except termios.error:
-            pass  # unplugged
-        os.close(self.fd)
+        _unlock_port(self.fd)
         if self.record:
             last = ebm_stream.CLOSE.pack(self.samples, self.frames, self.missing, not self.missing)
             self.record.write(ebm_stream.frame(self.frames + self.missing, 0, last, flags=1))
@@ -614,10 +611,11 @@ def main():
         with socket.create_server((host, int(number))) as listener:
             if args.port:
                 source = Board(args.port, args.rate, args.freq, open(args.record, "xb") if args.record else None, args.shift, way)
-                source.wait(lambda: source.frames or source.live)  # live_sdr may refuse the first frequency, but answers in any case
             else:
                 source = Recording(args.file, args.rate)
             try:
+                if args.port:
+                    source.wait(lambda: source.frames or source.live)  # live_sdr may refuse the first frequency, but answers in any case
                 serve(source, listener)
             except KeyboardInterrupt:
                 pass
