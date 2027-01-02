@@ -56,6 +56,7 @@ from mcp_server import _lock_port, _unlock_port
 # ESP32-S3 has reached 935 KB/s on one PC and 629 on another (docs/USB_THROUGHPUT.md), which is enough for 250000.
 BOARD_RATES = (100000, 200000, 250000, 400000)
 WAITING = 7  # frames that the board can still hold for whoever read before us: one less than its SLOTS
+QUIET = 25  # times 0.2 s without a byte: the board has stopped
 WIDE_RATE = 1920000  # only from live_sdr, and only if a program asks for exactly this, because one bit is not much
 CRYSTAL = 48000000  # of an ESP32-C5
 TO_UNSIGNED = bytes(v ^ 128 for v in range(256))
@@ -122,7 +123,8 @@ def tuning(hz):
 # ---- Where samples come from ----
 
 class Board:
-    """A thread keeps reading, because the board stops when nobody does. What no program takes in time is dropped."""
+    """A thread keeps reading, because the board stops when nobody does for 10 s. If it has stopped all the same, because this PC was asleep, it gets a
+    new start. What no program takes in time is dropped."""
 
     def __init__(self, port, rate, hz, record=None, shift=0, way=0, log=say):
         self.rate, self.usual_rate, self.record, self.scanner = rate, rate, record, Scanner()
@@ -137,17 +139,26 @@ class Board:
         mode[2] = termios.CS8 | termios.CREAD | termios.CLOCAL  # without HUPCL, closing doesn't reset the board
         termios.tcsetattr(self.fd, termios.TCSANOW, mode)
         termios.tcflush(self.fd, termios.TCIFLUSH)
-        # If commands follow the G at once, the board streams instead of running its benchmark.
-        os.write(self.fd, b"G" + struct.pack(">BI", 2, rate) + (struct.pack(">BI", 65, way) if way else b"") + tuning(hz + shift))
+        self.sent = {2: struct.pack(">BI", 2, rate), 65: struct.pack(">BI", 65, way) if way else b"", 1: tuning(hz + shift), 4: b""}  # the last of each kind
+        self._start()
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
 
+    def _start(self):
+        """If commands follow the G at once, the board streams instead of running its benchmark."""
+        os.write(self.fd, b"G" + b"".join(self.sent.values()))
+
     def _run(self):
-        expected, old = None, WAITING
+        expected, old, quiet = None, WAITING, 0
         while self.open:
             tuned = self.tuned
             try:
                 data = os.read(self.fd, 65536) if select.select([self.fd], [], [], 0.2)[0] else None
+                quiet = quiet + 1 if data is None else 0
+                if quiet and quiet % QUIET == 0 and self.frames and not self.said.startswith("REFUSED"):
+                    self.log("  the board has stopped. It does that when nobody reads for 10 s, for example because this PC was asleep. It gets a new start")
+                    self.missing += 1  # at least. Nobody knows how many, but a recording must not pass for whole
+                    self._start()
             except OSError:
                 data = b""
             if data == b"":  # unplugged
@@ -211,10 +222,12 @@ class Board:
         self.command(2, self.rate)
 
     def tune(self, hz):
-        os.write(self.fd, tuning(hz))
+        self.sent[1] = tuning(hz)
+        os.write(self.fd, self.sent[1])
 
     def command(self, number, value):
-        os.write(self.fd, struct.pack(">BI", number, value))
+        self.sent[number] = struct.pack(">BI", number, value)
+        os.write(self.fd, self.sent[number])
 
     def close(self):
         self.open = False

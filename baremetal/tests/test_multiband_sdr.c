@@ -740,8 +740,10 @@ static u8 g_wire[16u << 20]; /* everything it has sent */
 static u32 g_wired, g_open, g_break, g_away; /* after g_break more packets, the PC stays away for g_away cycles */
 static u64 g_now, g_taken;
 static int g_board; /* at the end of a serial line */
+#define STEP 200u   /* cycles between two looks at the clock */
 
-/* Cycles since the last call, at 240 MHz. */
+/* Cycles since the last call, at 240 MHz, but never more than without a serial line. With those, test_program() loses nothing at any rate, so the board
+ * does not either, however slow or busy this PC is. In real time alone, a slow PC would lose every frame before it is full. */
 static u32 elapsed(void)
 {
     static u64 last;
@@ -749,13 +751,13 @@ static u32 elapsed(void)
     clock_gettime(CLOCK_MONOTONIC, &t);
     const u64 now = (u64)t.tv_sec * 240000000u + (u64)t.tv_nsec * 240u / 1000u, since = now - last;
     last = now;
-    return since < 12000u ? (u32)since : 12000u;
+    return since < STEP ? (u32)since : STEP;
 }
 
-/* At the end of a serial line, this is real time. But it stands still while the PC does something else, so nothing gets lost. */
+/* At the end of a serial line, this is real time or slower. It stands still while the PC does something else, so nothing gets lost. */
 u32 cycles(void)
 {
-    return (u32)(g_now += g_board ? elapsed() : 200u);
+    return (u32)(g_now += g_board ? elapsed() : STEP);
 }
 
 static void flush(void)

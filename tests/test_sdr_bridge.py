@@ -13,6 +13,7 @@ import math
 import os
 import pty
 import random
+import select
 import socket
 import struct
 import subprocess
@@ -232,6 +233,41 @@ def test_gap(folder):
             raise AssertionError("a recording with a gap was accepted")
 
 
+def test_stopped(folder):
+    """A board stops when the PC reads nothing for 10 s. Then it gets a new start with all that was set last, and the recording has a gap. It gets none before its first samples, or
+    if it has refused a frequency."""
+    board, line = serial_line()
+    usual, sdr_bridge.QUIET = sdr_bridge.QUIET, 1
+    source = sdr_bridge.Board(os.ttyname(line), 250000, 100000000, open(folder / "stopped.ebm", "xb"), log=lambda _: None)
+    said = lambda seconds: os.read(board, 100) if select.select([board], [], [], seconds)[0] else b""  # noqa: E731
+    try:
+        assert said(5) == b"G" + struct.pack(">BIBI", 2, 250000, 1, 100000000) and not said(0.7)
+        source.command(4, 60)
+        source.tune(99000000)
+        assert read_exactly(board, 10) == struct.pack(">BIBI", 4, 60, 1, 99000000)
+        for seq in range(8):  # seven from before us
+            os.write(board, ebm_stream.frame(seq, 4, bytes([seq] * 8)))
+        assert source.read() == bytes([7] * 8)
+        assert said(5)[:16] == b"G" + struct.pack(">BIBIBI", 2, 250000, 1, 99000000, 4, 60)  # on a busy PC, more of them can have come
+        os.write(board, ebm_stream.frame(8, 4, bytes([8] * 8)) + b"REFUSED lo_mhz=3500.0\n")
+        assert source.read() == bytes([8] * 8)
+        while not source.said:
+            time.sleep(0.01)
+        while said(0):  # from before it heard that
+            pass
+        assert not said(0.7)
+    finally:
+        source.close()
+        sdr_bridge.QUIET = usual
+    with open(folder / "stopped.ebm", "rb") as f:
+        try:
+            ebm_stream.verify(f)
+        except ValueError as error:
+            assert str(error).startswith("sequence expected 1 got "), error
+        else:
+            raise AssertionError("a recording with a hole was accepted")
+
+
 def test_board(program, folder):
     """The board's own program at the other end of the serial line: tuning, rates, gain and the recording."""
     board, line = serial_line()
@@ -368,6 +404,7 @@ def main():
         test_symbols(folder)
         test_lines(folder)
         test_gap(folder)
+        test_stopped(folder)
         if len(sys.argv) > 1:
             test_board(sys.argv[1], folder)
             test_report(sys.argv[1], folder)

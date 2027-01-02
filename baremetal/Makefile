@@ -441,6 +441,10 @@ ARGS_radio_samples_c6 = $(OUT)/host_radio_c6.samples
 INC_radio_c5 := -std=gnu99 -DC5 -DCPU_MHZ=240 -Icore -Ic5 -Idrivers -Iradio -Itests -include tests/radio_c5_host.h
 HOST_SUITES := pillars screen adc_pwm_s3 adc_pwm_c3 adc_pwm_esp32 spi_uart_irq_s3 spi_uart_irq_c3 spi_uart_irq_esp32 dsp sec zero_discard mcp accel capture otg sx1262 c5 split pie_kernels live sdr rf_sense rx_timing live_sdr c5_radio fir64 radio_s3 radio_c6 radio_c5
 HOST_FLAGS := -std=c99 -Wall -Wextra -Werror -DEBM_HOST -O2 -g -fsanitize=address,undefined -fno-sanitize-recover=all
+# For ARM, GCC 13 never frees the stack frames that this check of AddressSanitizer copies. Once they are used up, every call searches through all of them.
+ifeq ($(shell uname -m),aarch64)
+export ASAN_OPTIONS ?= detect_stack_use_after_return=0
+endif
 .PHONY: all check check-all check-e2e check-stream check-rom check-live-races check-bridge clean
 # In $(case ... in (*.c) ...), the first parenthesis is for bash 3.2, the /bin/sh of macOS.
 all:
