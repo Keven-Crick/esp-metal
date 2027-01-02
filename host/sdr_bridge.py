@@ -218,6 +218,10 @@ class Board:
     def close(self):
         self.open = False
         self.thread.join()
+        try:
+            termios.tcflush(self.fd, termios.TCOFLUSH)  # what the board has not read. Otherwise close() waits up to 30 s for it
+        except termios.error:
+            pass  # unplugged
         os.close(self.fd)
         if self.record:
             last = ebm_stream.CLOSE.pack(self.samples, self.frames, self.missing, not self.missing)

@@ -272,6 +272,7 @@ def _unlock_port(fd: int, *, vmin1: bool = True) -> None:
     """Set VMIN=1 (like 'stty min 1', so that Chrome's Web Serial keeps seeing the port), then unlock and close it."""
     try:
         if vmin1:
+            termios.tcflush(fd, termios.TCOFLUSH)  # what the board has not read. Otherwise close() waits up to 30 s for it
             attrs = termios.tcgetattr(fd)
             attrs[6][termios.VMIN], attrs[6][termios.VTIME] = 1, 0
             termios.tcsetattr(fd, termios.TCSANOW, attrs)
