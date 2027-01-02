@@ -101,7 +101,7 @@ One XIAO ESP32-C6, chip revision 0.1, with an antenna at its U.FL socket. It ran
 * **Bursts:** all seven formats were whole. At 16 MS/s and below they began exactly at the requested sample, above that a quarter of a microsecond later at most.
 * **Bluetooth:** 22 packets in the second run, on all three channels where devices announce themselves. All of them had the right checksum. In the first run it was 16.
 * **Wi-Fi:** 19 beacons in the second run, 16 of them from two access points at 2437 MHz. In the first run it was one.
-* **LTE:** four cells, each from a stream of 6 s: 106 at 2120 MHz, 94 at 2135, 284 at 2147.5 and 294 at 2172.5. The ESP32-C5 has read three of them as well. They agree on the error of the board's crystal to 0.06 ppm. In the first run it was two of them, and with the antenna disconnected none.
+* **LTE:** four cells, at 2120, 2135, 2147.5 and 2172.5 MHz, each from a stream of 6 s. The ESP32-C5 has read three of them as well. They agree on the error of the board's crystal to 0.06 ppm. In the first run it was two of them, and with the antenna disconnected none.
 * **Antenna:** between 1937 and 2190 MHz, where mobile networks send, more came in with the antenna than without it in 42 to 50 of 50 pairs, in both runs.
 * **Next to an access point,** the receiver heard something after each of 40 searches for its constant part. The driver had to begin 6 of its searches again.
 
@@ -112,7 +112,7 @@ One XIAO ESP32-C5, chip revision 1.0, with the antenna that came with it.
 * **Blocks:** all 44 were whole, in each of the last two runs. At the tightest moment, 6 to 11 CPU cycles were left with the longest `service()` that the driver allows. In the first run there was no time to spare at 480 kS/s. That is fixed.
 * **No sample missing inside:** the line's phase stepped by 4 degrees at most, where one sample would be 38 to 72.
 * **Between two blocks,** the line goes on as if it had turned all the time, to 2 degrees. So the number of missing samples is right.
-* **LTE:** 0.4 s with 1 bit were enough for a cell at 2120 and 2147.5 MHz in each of three runs, and at 2172.5 and 2355 MHz in two of them. On 1 January these were the cells 106, 284, 294 and 422, and on 2 January 109, 284 and 151. In each run, all of them agreed on the error of the board's crystal to 0.06 ppm. On 1 January, their frame numbers also matched the board's time stamps to 32 us, although it had tuned to another frequency in between.
+* **LTE:** 0.4 s with 1 bit were enough for a cell at 2120 and 2147.5 MHz in each of three runs, and at 2172.5 and 2355 MHz in two of them. On 1 January these were four cells. On 2 January it was three, and only one of them was the same as the day before. In each run, all of them agreed on the error of the board's crystal to 0.06 ppm. On 1 January, their frame numbers also matched the board's time stamps to 32 us, although it had tuned to another frequency in between.
 
 ### What nobody has measured
 
