@@ -84,9 +84,18 @@ static u32 disarm_watchdogs(void)
      * WPROTECT=+0x18 (0x50D83AA1), CONFIG0=+0x00 (WDT_EN=BIT31, FLASHBOOT_MOD_EN=BIT12; lp_wdt_reg.h). */
     REG(C6_LP_WDT_WPROTECT) = C6_WDT_WKEY;
     REG(C6_LP_WDT_CONFIG0) &= ~(C6_BIT(31) | C6_BIT(12));
+#if defined(BOOT_WATCHDOG_S)
+    /* For the first runs on a board. The USB port takes its clock from the PLL that boot() starts below. If that fails, no PC can reset the board any more, and somebody
+     * would have to unplug it. So this watchdog resets the whole chip after so many seconds, whatever happens. Nothing feeds it. */
+    REG(C6_LP_WDT_BASE + 0x04u) = (BOOT_WATCHDOG_S) * 136000u >> (1u + (REG(0x600B0834u) >> 16 & 3u)); /* slow clock, about 136 kHz. An eFuse multiplies the first limit */
+    REG(C6_LP_WDT_BASE + 0x14u) = C6_BIT(31);
+    REG(C6_LP_WDT_CONFIG0) = C6_BIT(31) | 4u << 28 | 7u << 16 | 7u << 13; /* on, resets everything, with the longest pulses */
+#endif
     REG(C6_LP_WDT_WPROTECT) = 0u;
     c6_fence();
+#if !defined(BOOT_WATCHDOG_S)
     bad |= REG(C6_LP_WDT_CONFIG0) & (C6_BIT(31) | C6_BIT(12));
+#endif
 
     /* Disarm Super Watchdog / SWD (0x600B1C1C..20):
      * SWD_WPROTECT=+0x20 (0x50D83AA1; lpwdt_ll.h:27), SWD_CONFIG=+0x1C

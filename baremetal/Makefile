@@ -423,7 +423,22 @@ INC_rx_timing := -Idrivers -Iradio
 SRCS_fir64 := dsp/pie_kernels_c99.c tests/test_bench_fir64.c
 INC_fir64 := -Idrivers -Idsp -I../examples/bench_fir64_usb
 ARGS_fir64 = $(OUT)/host_fir64.bin
-HOST_SUITES := pillars screen adc_pwm_s3 adc_pwm_c3 adc_pwm_esp32 spi_uart_irq_s3 spi_uart_irq_c3 spi_uart_irq_esp32 dsp sec zero_discard mcp accel capture otg sx1262 c5 split pie_kernels live sdr rf_sense rx_timing live_sdr c5_radio fir64
+# ebm_radio.h on a simulated ESP32-S3 and ESP32-C6, and bench/firmware/radio_bringup_main.c
+RADIO_SRC := radio/radio_math.c radio/radio_core.c radio/radio_capture.c radio/radio_stream.c
+SRCS_radio_s3 := $(RADIO_SRC) radio/s3_radio_backend.c tests/test_radio_unified.c -lm
+INC_radio_s3 := -DS3 -DCPU_MHZ=240 -Idrivers -Iradio -Idsp
+SRCS_radio_c6 := $(RADIO_SRC) radio/c6_radio_backend.c tests/test_radio_unified.c -lm
+INC_radio_c6 := -DC6 -DCPU_MHZ=160 -Idrivers -Iradio -Idsp
+SRCS_radio_c5 := c5/math.c radio/c5_radio_backend.c tests/test_radio_c5.c -lm
+RADIO_SAMPLES_SRC := $(RADIO_SRC) drivers/crc32c.c tests/test_radio_samples.c -lm
+SRCS_radio_samples_s3 := $(RADIO_SAMPLES_SRC) radio/s3_radio_backend.c
+INC_radio_samples_s3 := -DS3 -DCPU_MHZ=240 -Idrivers -Iradio
+ARGS_radio_samples_s3 = $(OUT)/host_radio_s3.samples
+SRCS_radio_samples_c6 := $(RADIO_SAMPLES_SRC) radio/c6_radio_backend.c
+INC_radio_samples_c6 := -DC6 -DCPU_MHZ=160 -Idrivers -Iradio
+ARGS_radio_samples_c6 = $(OUT)/host_radio_c6.samples
+INC_radio_c5 := -std=gnu99 -DC5 -DCPU_MHZ=240 -Icore -Ic5 -Idrivers -Iradio -Itests -include tests/radio_c5_host.h
+HOST_SUITES := pillars screen adc_pwm_s3 adc_pwm_c3 adc_pwm_esp32 spi_uart_irq_s3 spi_uart_irq_c3 spi_uart_irq_esp32 dsp sec zero_discard mcp accel capture otg sx1262 c5 split pie_kernels live sdr rf_sense rx_timing live_sdr c5_radio fir64 radio_s3 radio_c6 radio_c5
 HOST_FLAGS := -std=c99 -Wall -Wextra -Werror -DEBM_HOST -O2 -g -fsanitize=address,undefined -fno-sanitize-recover=all
 .PHONY: all check check-all check-e2e check-stream check-rom check-live-races check-bridge clean
 all:
@@ -444,7 +459,7 @@ all:
 check:
 	+$(MAKE) $(if $(filter -j%,$(MAKEFLAGS)),,-j$(shell nproc)) --output-sync=target --no-print-directory check-all
 
-check-all: $(HOST_SUITES:%=check-%) check-e2e check-stream check-rom check-bridge
+check-all: $(HOST_SUITES:%=check-%) check-e2e check-stream check-rom check-bridge check-radio
 
 check-e2e: check-pillars
 	python3 -B tests/test_pillars_e2e.py $(OUT)/host_pillars_asan
@@ -466,6 +481,13 @@ check-rom:
 	python3 -B tests/test_rom_calls.py
 	python3 -B tests/test_c6_image.py
 	python3 -B tests/test_p4_image.py
+	python3 -B tests/test_radio_audit.py
+
+# What the radio firmware for the bench sends, and the script that takes it apart. That needs NumPy and SciPy, which nothing else here does.
+check-radio: check-radio_samples_s3 check-radio_samples_c6
+	@if python3 -c 'import numpy, scipy' 2>/dev/null; then set -e; \
+	python3 -B ../bench/radio_samples.py $(OUT)/host_radio_s3.samples --check; python3 -B ../bench/radio_samples.py $(OUT)/host_radio_c6.samples --check; \
+	python3 -B tests/test_radio_samples.py; else echo "SKIPPED bench/radio_samples.py: no NumPy or SciPy"; fi
 
 # The rtl_tcp server on the PC, with this program at the other end of a serial line.
 check-bridge: check-sdr check-live_sdr
@@ -484,5 +506,5 @@ check-live-races:
 
 clean:
 	test -n "$(OUT)"
-	rm -f -- "$(OUT)"/ebm_*.* "$(OUT)"/host_*_asan "$(OUT)"/host_*.ebm1 "$(OUT)"/host_fir64.bin "$(OUT)"/host_live_tsan
+	rm -f -- "$(OUT)"/ebm_*.* "$(OUT)"/host_*_asan "$(OUT)"/host_*.ebm1 "$(OUT)"/host_*.samples "$(OUT)"/host_fir64.bin "$(OUT)"/host_live_tsan
 	rm -f -- build/first/ebm_*.* build/second/ebm_*.*

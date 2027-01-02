@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->
 # What the radio measurements show
 
-Keven Crick. The two receive-only drivers here, for the SX1262 and for the radio of the ESP32-C5, tune far outside the data sheet ranges of their chips. Tuning is not receiving, so every radio claim in this project names the highest tier it reached.
+Keven Crick. The receive-only drivers here, for the SX1262 and for the radios inside the ESP32-C5, ESP32-S3 and ESP32-C6, tune far outside the data sheet ranges of their chips. Tuning is not receiving, so every radio claim in this project names the highest tier it reached.
 
 | Tier | What was shown | What it does not show |
 |---|---|---|
@@ -12,13 +12,16 @@ Keven Crick. The two receive-only drivers here, for the SX1262 and for the radio
 | 5. Conducted sensitivity | Measured through a cable from a calibrated source | Range with an antenna |
 
 * **The radio of the ESP32-C5 has reached tier 4:** LTE, 5G, Bluetooth and Wi-Fi came in from outside and were decoded. Everything about it is in [C5_RADIO.md](C5_RADIO.md).
+* **The radios of the ESP32-S3 and ESP32-C6 have reached tier 4 at a few frequencies:** both received Wi-Fi beacons and Bluetooth, and the C6 also four LTE cells, all with the right checksum. Everything about both is in [RADIO.md](RADIO.md).
 * **The SX1262 has only reached tier 2.** With it, no outside signal has been received yet at any frequency, and nothing has been decoded. The rest of this page is about it.
 
-No calibrated source has been connected to either of them. All results come from one board each.
+No calibrated source has been connected to any of them. All results come from one board each, except that two with an ESP32-S3 were tried.
 
 | Radio | Board | Locks at | Data sheet | Highest tier |
 |---|---|---|---|---|
 | Radio of the ESP32-C5 (`CHIP=c5`, `APP=live_sdr`, `rf_rx` or `c5_iq_probe`) | Seeed XIAO ESP32-C5 | 2096 to 2826 and 4730 to 6364 MHz | 2402 to 2484 and 5180 to 5885 MHz | 4 at frequencies from 2120 to 2600.55 MHz, 3 at 5220 and 5745 MHz, [2 or less elsewhere](C5_RADIO.md) |
+| Radio of the ESP32-S3 ([`ebm_radio.h`](RADIO.md)) | Two Seeed XIAO ESP32-S3 | 1860 to 2775 MHz | 2402 to 2484 MHz | 4 at 2402, 2412, 2437 and 2480 MHz, 2 at 1880, 1920, 2000, 2240, 2440 and 2680 MHz |
+| Radio of the ESP32-C6 ([`ebm_radio.h`](RADIO.md)) | Seeed XIAO ESP32-C6 | 1800 to 2880 MHz | 2402 to 2484 MHz | 4 at 2120, 2135, 2147.5, 2172.5, 2402, 2412, 2426, 2437 and 2480 MHz, 2 at 400, 800, 1200, 1880, 1920, 2000, 2240, 2440, 2920, 3040 and 5760 MHz |
 | SX1262 (`CHIP=s3 APP=sx1262_rx`) | Heltec WiFi LoRa 32 V4.3, ESP32-S3R2 version | 37.0 to 1430.0 MHz | 150 to 960 MHz | 2 |
 
 ## SX1262

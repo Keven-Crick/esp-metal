@@ -24,4 +24,5 @@ Which files are behind each part, and which [programs](README.md) run them. For 
 | MCP firmware | `drivers/mcp_rpc_core.c`, `apps/mcp_rpc_main.c` | `mcp_rpc` |
 | SX1262, its 2 MiB PSRAM | `drivers/`: `sx1262_rx.c`, `quad_psram.c` | `sx1262_rx` |
 | Radio of the C5 | `c5/`: `rf_rx.c`, `rf_math.c`, `stream.c` | `live_sdr`, `rf_rx`, `c5_iq_probe` |
+| One receiver for S3, C6 and C5 | `radio/`: `ebm_radio.h`, `radio_*.c`, `s3_`, `c6_` and `c5_radio_backend.c` ([guide](../docs/RADIO.md)) | `bench/firmware/radio_*_main.c` |
 | Clocks, noise floor | `radio/`: `rx_timing.c`, `radio_inspect.c` ([passive](radio/README.md)) | `rx_timing`, `gfx_bench` |

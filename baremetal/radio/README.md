@@ -1,21 +1,22 @@
 <!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->
-# Passive Radio Clock, Analog, and RX-Only Ring Inspection
+# Radio
 
-**Strictly RX-only and passive.** Zero RF transmit registers, zero power amplifier
-enables, and zero proprietary PHY blobs are referenced or linked anywhere in this
-module. Read [DISCLAIMER.md](../../DISCLAIMER.md) before connecting antennas or
-RF frontends; you are responsible for local spectrum law and licensing.
+**Nothing in this folder transmits.** Read [DISCLAIMER.md](../../DISCLAIMER.md) before you connect an antenna. You are responsible for local spectrum law and licensing.
 
-## Scope Boundary
+| Files | What they do |
+|---|---|
+| `ebm_radio.h` with `radio_math.c`, `radio_core.c`, `radio_capture.c`, `radio_stream.c`, `s3_radio_backend.c`, `c6_radio_backend.c` and `c5_radio_backend.c` | The receiver inside the ESP32-S3, ESP32-C6 and ESP32-C5: tune it and get raw samples. [How to use it, and what has come in so far](../../docs/RADIO.md) |
+| `rx_timing.h`, `rx_timing.c` | Compare the clocks inside a chip. [Results](../../docs/RX_MAC_TIMESTAMPING_RESEARCH.md) |
+| `ebm_radio_inspect.h`, `radio_inspect.c` | Look at clocks, temperature and the noise of the ADC, without a receiver. See below |
 
-1. **Included here (zero-SDK TRM inspection):**
-   - `TIMG0_RTCCALICFG` clock ratio measurement against nominal 40 MHz XTAL (`S3`, `C3`, classic `ESP32`).
-   - Read-only `SYSTEM`/`RTC_CNTL` clock register snapshots.
-   - Raw die temperature interlock (`TSENS` via `core/sensor.c`).
-   - `SAR ADC1` single-shot thermal noise-floor statistics (fixed-point Q8 mean and variance, zero float, zero `libgcc`).
-   - Space Observatory RX-only capture-ring contract (`ebm_rx_ring_desc_t`) enforcing `EBM_RX_ONLY_MAGIC`, `tx_reg_count == 0`, `CLOSED_PHY == 0`, and explicit separation between `EBM_RX_KIND_SAR_SCALAR` and `EBM_RX_KIND_BASEBAND_IQ`.
-2. **Explicitly excluded (closed-PHY boundary):**
-   - No Wi-Fi/BLE/802.15.4 baseband transmit or receive initialization.
-   - Never label scalar `SAR ADC` samples as baseband radio `I/Q` when forwarding `EBM1` frames to `bridges/observatory_rx_adapter`.
+For the SX1262 on a Heltec board there is [drivers/sx1262_rx.c](../drivers/sx1262_rx.c). [What each of the radios has shown](../../docs/RF_EVIDENCE.md).
 
-The driver that does tune a receiver is [drivers/sx1262_rx.c](../drivers/sx1262_rx.c). [What it has shown so far](../../docs/RF_EVIDENCE.md).
+## Inspection without a receiver (`radio_inspect.c`)
+
+It never switches a radio on, and it writes no register of one.
+
+* The ratio of the clocks from `TIMG0_RTCCALICFG`, against the 40 MHz crystal (ESP32-S3, ESP32-C3 and classic ESP32).
+* The clock registers of `SYSTEM` and `RTC_CNTL`, only read.
+* The temperature of the chip, with a limit (`TSENS` through `core/sensor.c`).
+* Mean and variance of the noise of `SAR ADC1`, in whole numbers and without `libgcc`.
+* The description of a ring of received samples (`ebm_rx_ring_desc_t`), for the adapter of the Space Observatory. It checks `EBM_RX_ONLY_MAGIC`, `tx_reg_count == 0` and `CLOSED_PHY == 0`, and keeps values of the ADC (`EBM_RX_KIND_SAR_SCALAR`) apart from I and Q of a radio (`EBM_RX_KIND_BASEBAND_IQ`). Never pass off the one as the other in `EBM1` frames.

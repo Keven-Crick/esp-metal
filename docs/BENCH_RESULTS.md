@@ -26,7 +26,7 @@ L0 proposed; L1 source only; L2 built or cross-compiled; L3 checked on one devic
 | ESP32-P4 | 2 apps L2, none has run | 2 apps L2, none has run | L0 | L2 |
 | ESP32-H2 | L0 | L0 | L0 | L2 |
 
-**ESP32-C6:** on 1 January 2027, its start-up code ran on a chip for the first time: on one Seeed XIAO ESP32-C6 (revision 0.1), from RAM, in programs that are not in this repository. At first it stopped before `main()`, because the bus to the analog part hung when it ran from the crystal. Since the fix it gets the 160 MHz of the PLL, as in ESP-IDF. Then three programs ran to their end, and the CPU ran at 160.00 MHz. The PLL now also gets its power before the bus takes its clock, as on the ESP32-C5. On 2 January, the starter ran in exactly this order. At first its timer interrupt never came: on an ESP32-C6, an interrupt has to be enabled in the interrupt controller and also in the CPU's own `mie` register, which an ESP32-C3 does not have. Since that fix, `irq_test()` passes with 32 interrupts in 32.5 ms, and the image below printed its uptime for 10 s. The other nine images have not run on a chip yet. Nobody has tried a start from flash, a real power-up or another board either.
+**ESP32-C6:** on 1 January 2027, its start-up code ran on a chip for the first time: on one Seeed XIAO ESP32-C6 (revision 0.1), from RAM, in programs that are not in this repository. At first it stopped before `main()`, because the bus to the analog part hung when it ran from the crystal. Since the fix it gets the 160 MHz of the PLL, as in ESP-IDF. Then three programs ran to their end, and the CPU ran at 160.00 MHz. The PLL now also gets its power before the bus takes its clock, as on the ESP32-C5. On 2 January, the starter and the [two radio programs](#one-receiver-for-three-chips-l3) ran in exactly this order. At first the starter's timer interrupt never came: on an ESP32-C6, an interrupt has to be enabled in the interrupt controller and also in the CPU's own `mie` register, which an ESP32-C3 does not have. Since that fix, `irq_test()` passes with 32 interrupts in 32.5 ms, and the image below printed its uptime for 10 s. The other nine images have not run on a chip yet. Nobody has tried a start from flash, a real power-up or another board either.
 
 For every RAM image that ran, the whole flash was compared before and after, except for `heltec_park`, `split_bank` and `split_bank_bench`. None of these three contains code that writes flash. On S3 and C3 the core voltage was put back to its power-up setting before each run, because a USB reset keeps what the firmware before had set.
 
@@ -597,6 +597,55 @@ One Heltec WiFi LoRa 32 V4.3 (ESP32-S3R2 version), with one RAM run and two flas
 * The 2 MiB quad PSRAM passed a full pattern test with no bad words, at 3.97 MB/s write and 3.66 MB/s read.
 
 Radio results are in [RF_EVIDENCE.md](RF_EVIDENCE.md).
+
+## One receiver for three chips (L3)
+
+The test programs for [`ebm_radio.h`](RADIO.md), each run once from RAM. Afterwards, the chip's own checksum of its whole flash was the same as before. Only on the ESP32-C6 one entry was new: the calibration that its own firmware saves when it starts. What came in and what that shows is in [RADIO.md](RADIO.md#what-was-measured).
+
+| Program | Board | Time | Checks of the transmitter, none failed |
+|---|---|---:|---:|
+| `radio_bringup_main.c` | XIAO ESP32-S3, first board | 42 s | 13,652 |
+| `radio_samples_main.c` | XIAO ESP32-S3, first board | 181 s | 55,606 |
+| `radio_bringup_main.c` | XIAO ESP32-S3, second board | 42 s | 13,652 |
+| `radio_samples_main.c` | XIAO ESP32-S3, second board | 178 s | 55,287 |
+| `radio_bringup_main.c` | XIAO ESP32-C6 | 59 s | 13,775 |
+| `radio_samples_main.c` | XIAO ESP32-C6 | 111 s | 131,561 |
+| `radio_c5_main.c` | XIAO ESP32-C5 | 17 s | 3,917 |
+
+```text
+fa9e0d24636c97108f62e73f419d4944e690554963881441eb660d848d14bcf7  radio_bringup_main.c, ESP32-S3
+e3a576596d0782b102b64c96044f1b174f682ae9f7b9b297378efd6a7bb8cb48  radio_samples_main.c, ESP32-S3
+1fc96a7fcf67c09adf61d72e8ae30b17a7b00c7af5c3f0d8748223a2660888aa  radio_bringup_main.c, ESP32-C6
+35f13ee361951874168493c7b639fc98e02714e3651d4d81f031711eb94da4dc  radio_samples_main.c, ESP32-C6
+2964a9637fcc2364c809e23f0d51be5c9618275c35b0b1ef97d80d8f4c2dd9af  radio_c5_main.c, ESP32-C5
+```
+
+Everything passed except for two points of the bring-up, and both times the program was too strict:
+
+* **Second ESP32-S3, `pll=0`:** in one of 87 tries, the driver chose a setting of the oscillator five steps from the others. The lock held all the same. Instead of that, the program now checks on an ESP32-S3 whether the lock still holds after 5 ms.
+* **ESP32-C6, `lines=0`:** an access point in the same room covered the line at 2440 MHz. The program no longer judges that line.
+
+**Two of these five images still come out of the current files byte for byte:** `radio_samples_main.c` for the ESP32-S3 and `radio_c5_main.c`. The other three come from the build just before three small changes: the two in the bring-up program above, and the higher tier of two ESP32-C6 ranges in `c6_radio_backend.c`, which its run had shown. So the current bring-up program has only run on simulated chips.
+
+**How busy the CPU is** at the tightest moment of each recording, on the ESP32-S3 at 240 MHz and on the ESP32-C6 at 160. The rest is free for the program. I and Q have this many bits each, so a sample is one byte with 4 bits, two with 8, and four with 10:
+
+| | Converter to memory | ESP32-S3 | ESP32-C6 |
+|---|---|---:|---:|
+| Stream, 250 kS/s, 8 bits | 16 MS/s, filtered | 66% | 99.6% |
+| Stream, 500 kS/s, 4 bits | 16 MS/s, filtered | 65% | 95% |
+| Burst, 16 MS/s, 4 bits | 16 MB/s | 67% | 90% |
+| Burst, 8 MS/s, 4 bits | 8 MB/s | 58% | 96% |
+| Burst, 5.33 MS/s, 4 bits | 5.33 MB/s | 60% | 86% |
+| Burst, 16 MS/s, 10 bits | 64 MB/s | 37% | 64% |
+| Burst of 8,388,608 samples into the PSRAM, 16, 8 and 5.33 MS/s, 4 bits | 16, 8 and 5.33 MB/s | 69%, 58% and 66% | No PSRAM |
+
+**On the ESP32-C5 the CPU takes every sample itself.** These are the cycles that were left between two looks at the tightest moment, after `service()` had taken as many as it may:
+
+| | Cycles between two looks | For `service()` | Left in 8 blocks of 192 KiB |
+|---|---:|---:|---:|
+| 250 kS/s, 8 bits | 240 | 100 | 6 |
+| 480 kS/s, 4 bits | 250 | 60 | 9 |
+| 1.92 MS/s, 1 bit | 125 | 20 | 11 |
 
 ## Loading a board from Chrome
 
