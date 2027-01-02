@@ -169,6 +169,15 @@ $(error APP=otg_stream requires CHIP=s3 and TARGET=ram)
 endif
 EXTRA_INC := -DEBM_BAREMETAL -Idrivers -Idsp -I../usb/include
 SRC += drivers/dwc2_otg_s3.c drivers/capture_stream.c drivers/crc32c.c ../usb/src/iq_codec_rice.c dsp/rice_pie_s3.S
+else ifeq ($(APP),otg_stall)
+# Only for the bench: bench/otg_stall_test.py runs it. From RAM, like otg_stream.
+ifneq ($(CHIP)_$(TARGET),s3_ram)
+$(error APP=otg_stall requires CHIP=s3 and TARGET=ram)
+endif
+MAIN := ../bench/firmware/otg_stall_main.c
+EXTRA_INC := -DEBM_BAREMETAL -DEBM_OTG_LONGEST=75u -Idrivers -Idsp -I../usb/include
+SRC += drivers/cpu1_entry.S drivers/cpu1_rt.c drivers/dwc2_otg_s3.c drivers/capture_stream.c drivers/crc32c.c \
+       ../usb/src/iq_codec_rice.c dsp/rice_pie_s3.S
 else ifeq ($(APP),live_scope)
 ifneq ($(CHIP),s3)
 $(error APP=live_scope requires CHIP=s3)
@@ -275,6 +284,10 @@ SRC += radio/rx_timing.c
 endif
 endif
 LD_SCRIPT := link_$(TARGET).ld
+ifeq ($(APP),otg_stall)
+# Both stacks end 40 KiB into the data RAM instead of at its end. So everything above them is one piece, for a queue that is as large as possible.
+LD_SCRIPT := '-DLENGTH(region)=(40K)' $(LD_SCRIPT)
+endif
 # ESP32-C6 (RV32IMAC) zero-SDK core: self-contained startup, linker scripts, drivers and apps.
 ifeq ($(CHIP),c6)
 ifeq (,$(filter $(APP),starter mcp_rpc sdr_dsp_bench rf_sense rx_timing))
@@ -380,7 +393,7 @@ INC_capture := -DCPU_MHZ=240 -Idrivers -Idsp -I../usb/include
 ARGS_capture = $(OUT)/host_capture.ebm1
 SRCS_otg := drivers/dwc2_otg_s3.c drivers/capture_stream.c drivers/crc32c.c ../usb/src/iq_codec_rice.c \
             ../usb/src/iq_codec_c99.c drivers/ebm_telemetry.c tests/test_dwc2_otg_s3.c
-INC_otg := -DCPU_MHZ=240 -Idrivers -Idsp -I../usb/include
+INC_otg := -DCPU_MHZ=240 -DEBM_OTG_LONGEST=75u -Idrivers -Idsp -I../usb/include
 SRCS_sx1262 := drivers/sx1262_rx.c drivers/quad_psram.c drivers/ebm_telemetry.c tests/test_sx1262_rx.c
 INC_sx1262 := -Idrivers
 SRCS_c5 := c5/math.c tests/test_c5_host.c
@@ -441,6 +454,9 @@ check-stream: check-capture check-otg check-live check-fir64
 	$(OUT)/host_otg_asan $(OUT)/host_otg_raw.ebm1 $(OUT)/host_otg_rice.ebm1
 	python3 -B ../host/bench.py verify $(OUT)/host_otg_raw.ebm1
 	python3 -B ../host/bench.py verify $(OUT)/host_otg_rice.ebm1
+	$(OUT)/host_otg_asan $(OUT)/host_otg_live.ebm1
+	python3 -B ../bench/otg_stall_test.py --self-test
+	python3 -B ../bench/otg_stall_test.py --check $(OUT)/host_otg_live.ebm1
 	python3 -B ../host/bench.py verify $(OUT)/host_live.ebm1
 	python3 -B ../host/bench.py verify $(OUT)/host_live_lost.ebm1 2>&1 | grep 'sequence expected 114 got 400'
 	python3 -B ../examples/bench_fir64_usb/verify.py --self-test

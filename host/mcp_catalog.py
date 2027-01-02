@@ -1016,9 +1016,12 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
             "int ebm_otg_open(u32 seconds)", "void ebm_otg_begin(void)", "int ebm_otg_poll(void)", "void ebm_otg_close(void)",
             "int ebm_usb_write(const u8 *p, u32 n, int end)",
         ),
-        more_signatures=("u32 ebm_otg_room(void)", "u32 ebm_otg_command(void)", "u32 ebm_otg_ms(void)"),
+        more_signatures=(
+            "u32 ebm_otg_room(void)", "u32 ebm_otg_command(void)", "u32 ebm_otg_ms(void)", "u32 ebm_otg_free_us(void)",
+            "void ebm_otg_queue(void *memory, u32 bytes)", "void *ebm_otg_claim(u32 n)", "void ebm_otg_commit(u32 n)",
+        ),
         quirk="RAM images only. It takes the place of usb_packets.c: ebm_usb_write() and capture-stream then send over it. ebm_otg_open(1 to 60 s), ebm_otg_begin(), and "
-        "ebm_otg_poll() at least every 0.5 ms. The serial port is gone until ebm_otg_close(), which restarts the chip. PC: host/otg_capture.py on Linux.",
+        "ebm_otg_poll() in every round of your loop. The serial port is gone until ebm_otg_close(), which restarts the chip. PC: host/otg_capture.py on Linux.",
         resource_claims={"USB_OTG": "dwc2_otg_s3", "USB_SERIAL": "dwc2_otg_s3"},
         replaces="baremetal/drivers/usb_packets.c",
         ram_only=True,
@@ -1027,11 +1030,14 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
         measured="505,000 raw or 1,831,000 compressed samples/s",
         performance=(
             "1,024 KB per second from memory, straight on a Linux PC with an AMD 500 series controller: 505,000 raw or 1,831,000 compressed samples per second. "
-            "5 of 5 captures complete",
+            "5 of 5 captures complete. DMA moves the data, so more than 99% of the CPU time is left",
+            "A live source of 500,000 samples per second on the other core lost nothing while the PC paused for 100, 150 and 200 ms, with a queue of 347 KB. "
+            "Catching up took 4.8 to 9.7 s, and another pause in that time adds to the first",
         ),
         notes=(
             "The serial port was back 0.7 to 0.8 s after a capture, with the chip in its ROM loader. Close every program that has the port open.",
-            "The way back by watchdog after a hang has only run with a simulated chip.",
+            "For a source that cannot wait: ebm_otg_queue() before ebm_otg_open(), then ebm_otg_claim() and ebm_otg_commit() on its core. bench/firmware/otg_stall_main.c does that.",
+            "After a hang, the watchdog has reset a real chip. A hang while USB is switched over has only run with a simulated chip.",
             "It is a vendor interface and no serial port, and its USB number is only for private tests.",
         ),
     ),

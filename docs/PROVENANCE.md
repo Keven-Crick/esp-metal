@@ -107,7 +107,7 @@ b14fe64698ff1edb2361ea64885b4848c0681bbf39f5a1ce57ce4ae414707053  ebm_s3_heltec_
 3f0e573e776026973b02fdb41a65e8a0f6292ed400f231a8e05cd5648bd38741  ebm_s3_live_scope_ram.bin              [L3]
 a05a64159d03d84adbf9c6deae20dd3b539f692c4c478112f849fd3dca944356  ebm_s3_mcp_rpc_flash.bin               [L4]
 df711c2385c1032b51d7667ee1d7c36fa9858d1e42c6b9a0b23ef0db3c3d4061  ebm_s3_mcp_rpc_ram.bin                 [L3]
-f9c3a0711023ddecccff93b68943ca9c692e12f6c0ecdf0fe01ffc43ffded1f7  ebm_s3_otg_stream_ram.bin              [L3]
+b9f6e0bf7fad96fa39058f1191553ef032e8ab76c714dfadcddf8a81b8cd6e3d  ebm_s3_otg_stream_ram.bin              [L3]
 3a8153956fc96002a1c45aefbb1bbf8c4d0ec8f5296fa425524883343b3cce6d  ebm_s3_pie_dsp_bench_flash.bin         [L4]
 96cce7c53b98fcfcc9e4d978df5e00a53fb1c0c7eb024447903f165c7215ef56  ebm_s3_pie_dsp_bench_ram.bin           [L3]
 530d113384cbe4fd09525587c5747506f96870481bf4c1e4c71a326d6ae9f2f2  ebm_s3_rf_sense_flash.bin              [L4]
@@ -162,7 +162,7 @@ Afterwards every board got its own firmware back. A comparison byte for byte or 
 * **Comparing clocks (`radio/rx_timing.c`, `apps/rx_timing_main.c`):** the technical reference manuals and ESP-IDF's public headers, [register by register](RX_MAC_TIMESTAMPING_RESEARCH.md). It uses no radio.
 * **ESP32-C6:** the ESP32-C6 technical reference manual and ESP-IDF v5.5.6. `c6/boot.c`, `c6/periph.c`, `c6/mcp_rpc_main.c` and `c6/ebm_c6.h` are under Apache-2.0 only, for the same reason.
 * **ESP32-P4:** the ESP32-P4 technical reference manual and ESP-IDF's public headers and C source. Each file in `baremetal/p4` names what it follows. All are under Apache-2.0 only, for the same reason, except `starter_main.c`, `link_ram.ld` and `link_flash.ld`.
-* **USB-OTG of the ESP32-S3 (`drivers/dwc2_otg_s3.c`):** the ESP32-S3 manual (v1.8) for the FIFO rules, the transceiver, resets and the watchdog. It leaves out the registers of the USB controller itself, so their addresses and bits come from Espressif's register headers and SVD file.
+* **USB-OTG of the ESP32-S3 (`drivers/dwc2_otg_s3.c`):** the ESP32-S3 manual (v1.8) for the FIFO rules, the DMA modes, the transceiver, resets and the watchdog. It leaves out the registers of the USB controller itself, so their addresses and bits come from Espressif's register headers and SVD file. How endpoint 0 behaves with DMA is described in the comments of TinyUSB (MIT) and Zephyr (Apache-2.0). The code is our own.
 
 ## Archival standalone predecessor hashes (superseded by the receipts above)
 

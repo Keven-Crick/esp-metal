@@ -178,16 +178,17 @@ Setup A ran the images `aae812ce...` (flash) and `1959540e...` (RAM) from the [l
 
 The ESP32-S3 has a second USB controller, USB-OTG. It shares the two USB pins with the serial port, so only one of them can work at a time. `APP=otg_stream` switches over, sends a capture and switches back.
 
-**A XIAO ESP32-S3 on the PC of setup A sent 1,024 KB per second.** 5 of 5 captures arrived complete, with every checksum right:
+**A XIAO ESP32-S3 on the PC of setup A sent 1,024 KB per second, which is as fast as this PC reads.** The controller fetches the data from memory by itself, so the CPU keeps [more than 99% of its time](#time-left-for-your-program). 5 of 5 captures arrived complete, with every checksum right:
 
 | Samples | Captures | Samples per second | Data |
 |---|---|---:|---:|
-| Raw | one of 1 s, two of 10 s | 505,000 | 21.6 MB |
+| Raw | one of 2 s, two of 10 s | 505,000 | 22.6 MB |
 | Compressed | two of 10 s | 1,831,000 | 20.5 MB |
 
 * **The samples come from memory,** so this is the speed of the connection, not of a measurement. They are made to compress about as well as readings of a 12-bit ADC. The tests over the serial port use other data, so only the raw figures can be compared: 505,000 here and 455,000 there.
-* **The PC sets this rate, not the chip.** 1,024 KB per second is 16 packets of 64 bytes per millisecond, and at most 19 fit. Per capture, the PC had to wait for the chip only once or twice.
-* **The serial port is gone meanwhile.** It was back 0.7 to 0.8 s after each capture, with the chip in its ROM loader. If the program hangs, a watchdog restarts the board after about 20 seconds. That has only been tested with a simulated chip.
+* **The PC sets this rate, not the chip.** 1,024 KB per second is 16 packets of 64 bytes per millisecond, and at most 19 fit. In all the captures together, 4 transfers came too late for it.
+* **The serial port is gone meanwhile.** It was back 0.7 to 0.8 s after each test, with the chip in its ROM loader.
+* **If the program hangs,** a watchdog restarts the board about 20 seconds after it has taken the port. On a real ESP32-S3, this watchdog has reset the whole chip after a hang and cleared the register with the USB switch. A hang while the port is switched over has only been tested with a simulated chip.
 * **It only runs from RAM.** A reset removes it, so it cannot lock you out of the board.
 
 ```bash
@@ -197,6 +198,88 @@ python3 -B host/otg_capture.py --codec rice --seconds 10 -o capture.ebm
 ```
 
 The PC program is for Linux. It needs access to the USB device and tells you how to give it. Close every program that has the serial port open first.
+
+### A live source, and a PC that pauses
+
+**A live recording of 500,000 samples per second lost nothing while the PC did not read for 100, 150 and 200 ms.** A radio or an ADC cannot wait for a PC. So in this test, one core makes two samples of 16 bits every 4 us, by the clock, and writes them straight into the queue of the USB driver. The other core sends them. In 60 s, 30,014,460 samples arrived, and every one was right.
+
+| The PC reads nothing for | Then in the queue | Caught up after |
+|---|---:|---:|
+| 100.0 ms | 112,896 bytes | 4.8 s |
+| 150.0 ms | 161,280 bytes | 7.2 s |
+| 200.0 ms | 209,664 bytes | 9.7 s |
+
+* **The queue holds 345 ms.** It has 346,752 bytes, most of the chip's internal RAM.
+* **Catching up takes seconds,** because this source needs 98% of what the PC takes: 1,003.5 of 1,024 KB per second, with the headers of the frames. **Another pause in that time adds to the first, and together they can still overflow the queue.**
+* **If a pause is too long, the loss shows.** With 400 ms, 9 frames of 4,018 samples were missing. They were all in one place, and the board had counted exactly as many. Everything else was right. `bench.py verify` refuses such a recording: `sequence expected 682 got 691`.
+* **The source kept its time.** No sample was more than 0.2 us late.
+* **The PC really stopped.** A program that only sleeps does not stop the bus, because Linux goes on reading for the transfers that are already waiting. So the test lets all of them end and starts no new one. It measures how long that lasts, and the board has to see each pause in its queue as well.
+* **If the program on the PC dies in the middle,** the next one can start a new recording in the same link. We did that 12 times, 4 of them with a reset of the USB device as well. Each new recording was complete.
+
+For a source of your own, give the driver enough memory, 1 KB for each millisecond at this rate. Then write into it directly:
+
+```c
+ebm_otg_queue(memory, sizeof memory); /* once, before ebm_otg_open() */
+
+void *p = ebm_otg_claim(FRAME);       /* on the core of the source. Nothing here waits */
+if (p) {
+    fill(p);
+    ebm_otg_commit(FRAME);
+} else {
+    ++dropped;                        /* the PC has paused for too long */
+}
+```
+
+The other core calls `ebm_otg_poll()`. [dwc2_otg_s3.h](../baremetal/drivers/dwc2_otg_s3.h) has the details, and [otg_stall_main.c](../bench/firmware/otg_stall_main.c) is the program of this test.
+
+### Time left for your program
+
+**The core that serves USB has 99.6% of its time left at 1,024 KB per second, if the source writes straight into the queue.** With `ebm_usb_write()`, which copies the data, it is 99.2%. Each figure is from 60 s with USB at full speed, on the same board and PC:
+
+| Driver | KB per second | Time left on that core |
+|---|---:|---:|
+| This one, the source writes into the queue | 1,024 | 99.6% |
+| This one, with `ebm_usb_write()` | 1,024 | 99.2% |
+| The one before, without DMA | 1,024 | 93.5% |
+| TinyUSB with ESP-IDF, 8 KB at a time | 964 | 99.3% |
+
+* **The first figure** is from the program of the live test, without pauses and as fast as the PC reads. It stays away from the driver for as long as `ebm_otg_free_us()` says, and adds up that time. In the live test itself it was 99.6%. In both, not one transfer came too late.
+* **The other three** are from [bench_fir64_usb](../examples/bench_fir64_usb/), one of them with the old driver. Both programs there add up the time in which their core only waits or has nothing else to do. Until now, the one of esp-metal missed a part of its own waiting, and showed 80 to 81% for the old driver.
+* **Why TinyUSB is slower on this PC:** it needs 8.5 ms for 8,192 bytes that take 8. So it is too late after every transfer, as in the next table. The live test needs 1,003.5 KB per second, more than it reaches.
+* **When `ebm_otg_free_us()` says 0, the transfer ends in a moment.** Then poll without a pause. An earlier test program went on with other work in steps of 1 us there. It was too late for 43 of 7,470 transfers.
+
+### What a late transfer costs
+
+The controller does one transfer after the other, and your program has to start each. If it is late, this PC stays away for a while. To see how long, a variant of the driver waited on purpose. KB per second, from one run of 1.5 s each:
+
+| Packets in a transfer | In time | 4 us late | 10 us | 22 us | 60 us |
+|---|---:|---:|---:|---:|---:|
+| 126, as in this driver | 1,024 | 1,024 | 1,008 | 1,008 | 1,008 |
+| 127 | 1,024 | 1,015 | 1,013 | 958 | 958 |
+| 64 | 1,024 | 1,024 | 1,024 | 910 | 910 |
+| 32 | 1,024 | - | 1,024 | - | 819 |
+
+* **In time, the size does not matter.** 16 and 128 packets gave 1,024 as well.
+* **126 packets never lose more than 1.6%.** Shorter transfers forgive a delay of 10 us, but after a longer one they lose 11 to 20%. The figures fit a PC that looks again at the next half millisecond, and 126 packets end shortly before one. Even if every transfer were late, that would be enough for the live test.
+* **Much longer transfers do not work.** The controller counts their packets with 7 bits. TinyUSB stopped with 12, 16 and 32 KB.
+
+### Repeat the live test
+
+```bash
+make -C baremetal CHIP=s3 APP=otg_stall TARGET=ram
+image=baremetal/build/ebm_s3_otg_stall_ram.bin
+python3 -B bench/otg_stall_test.py BOARD.json $image --out /tmp/stall
+python3 -B bench/otg_stall_test.py BOARD.json $image --out /tmp/stall --seconds 20 --pauses 400 --overrun
+python3 -B bench/otg_stall_test.py BOARD.json $image --out /tmp/stall --flat-out
+```
+
+[bench/README.md](../bench/README.md) says what is in `BOARD.json`. The SHA-256 of the image that ran here begins with `00243a8e`.
+
+What this does not show:
+
+* **Other PCs.** It was one XIAO ESP32-S3 on one Linux PC. Another one may read faster or slower, and pause for longer.
+* **A real radio or ADC.** The samples are calculated, at the pace of one.
+* **Less memory.** This program is small, so its queue can be that large. With half of it, a pause of 200 ms would be too long.
 
 ## Planning figures for the other paths
 

@@ -102,14 +102,14 @@ static int room(void)
 {
     const u32 t0 = cycles();
 #if defined(BENCH_OTG)
-    for (u32 before = ebm_otg_room();;) {
-        const u32 t = cycles();
+    for (u32 t = t0, before = ebm_otg_room();;) {
         if (!ebm_otg_poll()) return 0;
-        const u32 now = ebm_otg_room();
-        if (now == before) sender.idle += cycles() - t; /* nothing has gone to the controller: that was only a look */
+        const u32 now = ebm_otg_room(), end = cycles();
+        if (now == before) sender.idle += end - t; /* the PC has taken nothing: this whole round was only a look */
         if (now >= PIECE) return 1;
-        if (cycles() - t0 > 3000000u * CPU_MHZ) return 0;
+        if (end - t0 > 3000000u * CPU_MHZ) return 0;
         before = now;
+        t = end;
     }
 #else
     while (!can_print()) if (cycles() - t0 > 3000000u * CPU_MHZ) return 0;

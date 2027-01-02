@@ -1,11 +1,12 @@
 /* SPDX-License-Identifier: MIT OR Apache-2.0 */
-/* Host checks for the OTG link: the real driver and the real app against a model of the chip and of a USB host.
+/* Host checks for the OTG link: the real driver and the real apps against a model of the chip and of a USB host.
  *
- * The model stops at the first thing the documentation forbids: an unknown register, a controller without clock, a
- * FIFO filled too far, a transfer started on top of another, a watchdog write without its key. It cannot tell whether
+ * The model stops at the first thing the documentation forbids: an unknown register, a controller without clock, a FIFO
+ * touched beside the DMA, a transfer started on top of another, a watchdog write without its key. It cannot tell whether
  * the documentation is right about the silicon. Every scenario is a process of its own. It ends with a chip reset, and
  * the way back to USB Serial/JTAG is checked there. With two file names, it only writes a raw and a compressed capture
- * to them, for host/ebm_stream.py. */
+ * to them, for host/ebm_stream.py. With one, it writes what bench/firmware/otg_stall_main.c sends to a PC that pauses,
+ * for bench/otg_stall_test.py. */
 #define _POSIX_C_SOURCE 200809L
 #include <assert.h>
 #include <stdio.h>
@@ -15,6 +16,7 @@
 #include <unistd.h>
 
 #include "capture_stream.h"
+#include "cpu1_rt.h"
 #include "dwc2_otg_s3.h"
 #include "ebm_telemetry.h"
 #include "usb_packets.h"
@@ -26,6 +28,8 @@ static u64 now;                  /* ns */
 static u32 access_ns = 62u;      /* about 15 CPU cycles */
 static u32 frame_ns = 105000u;   /* CPU time to encode, check and copy a frame of 1,024 samples */
 static u32 patience_ns = 500000u; /* how long the host stays away after a NAK: the worst PC measured so far */
+static u32 dma_ns = 1500u;       /* to bring a packet from memory into the FIFO */
+static u32 prefetch = 7u;        /* packets that the DMA keeps there. With 1 it reads the memory as late as it can */
 static u32 seed = 1u;
 
 static u32 rnd(void)
@@ -87,7 +91,9 @@ static void chip_reset(int cause)
 }
 
 static void host_step(void);
+static void fetch(u32 n);
 static u64 host_due;
+static void (*other_core)(void);
 
 static void tick(u32 ns)
 {
@@ -99,7 +105,10 @@ static void tick(u32 ns)
     }
     if (in_host) return;
     in_host = 1;
+    fetch(0u);
+    fetch(1u);
     while (host_due <= now) host_step();
+    if (other_core) other_core();
     in_host = 0;
 }
 
@@ -119,18 +128,20 @@ void delay_us(u32 us)
     spend(us * 1000ull);
 }
 
-/* ---- The controller: slave mode, dedicated FIFOs ---- */
+/* ---- The controller: buffer DMA, dedicated FIFOs ---- */
 
 enum { ENABLE = 31, DISABLE = 30, DATA0 = 28, SNAK = 27, CNAK = 26, STALL = 21, NAK_ON = 17, PID = 16, ACTIVE = 15 };
+enum { DONE = 0, DISABLED = 1, SETUP_DONE = 3, ASKED_EMPTY = 4, STATUS_SEEN = 5, NAK_ACTIVE = 6, NAK_SENT = 13, SETUP_STORED = 15 };
 
 u32 dctl;
-static u32 gusbcfg, gintsts, dcfg, grxfsiz, busy_reads, setup_open, own_address, configuration, dsts_read;
+static u32 gahbcfg, gdfifocfg, diepmsk, doepmsk, daintmsk;
+static u32 gusbcfg, gintsts, dcfg, grxfsiz, busy_reads, setup_open, own_address, configuration, dsts_read, answered;
 static struct {
-    u32 ctl, tsiz, flags, start, depth, packets, bytes, unloaded, packet_words, words, fifo_pkts, known_free, fifo[256];
+    u32 ctl, flags, dma, start, depth, packets, bytes, left, words, fifo_pkts; /* packets and left are DIEPTSIZ, which counts down */
+    u64 ready; /* when the DMA can bring the next packet */
+    u8 fifo[1024];
 } in[2];
-static struct { u32 ctl, tsiz, flags; } out[2];
-static struct { u32 status; u8 data[64]; } rx[64];
-static u32 rx_in, rx_out, rx_words, rx_due, rx_at;
+static struct { u32 ctl, tsiz, flags, dma; } out[2];
 
 static void core_defaults(void)
 {
@@ -139,40 +150,49 @@ static void core_defaults(void)
     in[0].ctl = B(ACTIVE) | 3u;
     out[0].ctl = B(ACTIVE);
     dctl = 0x2000u; /* attached, as the SVD file has it */
-    gusbcfg = gintsts = setup_open = own_address = dsts_read = 0u;
+    gahbcfg = gdfifocfg = diepmsk = doepmsk = daintmsk = 0u;
+    gusbcfg = gintsts = setup_open = own_address = dsts_read = answered = 0u;
     dcfg = 0x08100000u; /* RESVALID = 2, EPMISCNT = 4 reset defaults */
     grxfsiz = 256u;
-    rx_in = rx_out = rx_words = rx_due = 0u;
 }
 
-static void received(u32 kind, u32 n, const u8 *data, u32 bytes)
+/* What the driver gave the DMA: the lower half of a pointer to something static. So it is not far from any other. */
+static u8 *memory(u32 address)
 {
-    u32 words = 1u + (bytes + 3u) / 4u;
-    assert(rx_words + words <= grxfsiz && rx_in - rx_out < 64u);
-    rx[rx_in % 64u].status = kind << 17 | bytes << 4 | n;
-    if (bytes) memcpy(rx[rx_in % 64u].data, data, bytes);
-    ++rx_in;
-    rx_words += words;
+    const uintptr_t here = (uintptr_t)&rtc;
+    assert(!(address & 3u));
+    return (u8 *)(here + (uintptr_t)(intptr_t)(i32)(address - (u32)here));
+}
+
+/* The DMA fills the FIFO while there is room for a whole packet. Its counter of packets has 3 bits. */
+static void fetch(u32 n)
+{
+    while (in[n].left && in[n].ctl & B(ENABLE) && now >= in[n].ready && in[n].fifo_pkts < prefetch) {
+        const u32 k = in[n].left < 64u ? in[n].left : 64u, words = (k + 3u) / 4u;
+        if (in[n].depth - in[n].words < words) return;
+        memcpy(in[n].fifo + 4u * in[n].words, memory(in[n].dma), k);
+        in[n].words += words;
+        in[n].dma += 4u * words;
+        in[n].left -= k;
+        ++in[n].fifo_pkts;
+        in[n].ready = now + dma_ns;
+    }
 }
 
 static u32 core_read(u32 o)
 {
-    u32 n = o >> 5 & 1u, v = 0u;
+    u32 n = o >> 5 & 1u, events = 0u;
     switch (o) {
+    case 0x008: return gahbcfg;
     case 0x010:
         if (busy_reads) --busy_reads;
         return (core_stuck ? 0u : B(31)) | (busy_reads ? B(0) | B(4) | B(5) : 0u);
-    case 0x014: return gintsts | (rx_in != rx_out && !rx_due ? B(4) : 0u) | (sys.signal[0] != (B(7) | 0x38u));
-    case 0x020:
-        assert(rx_in != rx_out && !rx_due);
-        v = rx[rx_out % 64u].status;
-        rx_due = ((v >> 4 & 0x7ffu) + 3u) / 4u;
-        rx_at = 0u;
-        --rx_words;
-        if (v >> 17 == 4u) out[0].flags |= B(3);
-        if (v >> 17 == 3u) out[v & 15u].flags |= B(0);
-        if (!rx_due) ++rx_out;
-        return v;
+    case 0x014:
+        for (u32 i = 0u; i < 2u; ++i) {
+            if (in[i].flags & diepmsk && daintmsk >> i & 1u) events |= B(18);
+            if (out[i].flags & doepmsk && daintmsk >> (16u + i) & 1u) events |= B(19);
+        }
+        return gintsts | events | (sys.signal[0] != (B(7) | 0x38u));
     case 0x024: return grxfsiz;
     case 0x028: return in[0].depth << 16 | in[0].start;
     case 0x040: return core_id;
@@ -181,47 +201,42 @@ static u32 core_read(u32 o)
     case 0x808: dsts_read = 1u; return 3u << 1; /* full speed, 48 MHz PHY */
     case 0x900: case 0x920: return in[n].ctl;
     case 0x908: case 0x928: return in[n].flags;
-    case 0x910: case 0x930: return in[n].ctl & B(ENABLE) ? in[n].packets << 19 | in[n].unloaded : in[n].tsiz;
-    case 0x918: case 0x938: return in[n].known_free = in[n].fifo_pkts >= 7u ? 0u : in[n].depth - in[n].words;
+    case 0x910: case 0x930: return in[n].packets << 19 | in[n].left;
+    case 0x914: case 0x934: return in[n].dma;
+    case 0x918: case 0x938: return in[n].fifo_pkts >= 7u ? 0u : in[n].depth - in[n].words;
     case 0xb00: case 0xb20: return out[n].ctl;
-    case 0xb10: case 0xb30: return out[n].tsiz;
-    case 0x1000:
-        assert(rx_due);
-        memcpy(&v, rx[rx_out % 64u].data + 4u * rx_at++, 4u);
-        --rx_words;
-        if (!--rx_due) ++rx_out;
-        return v;
+    case 0xb08: case 0xb28: return out[n].flags;
+    case 0xb14: case 0xb34: return out[n].dma;
     }
-    fprintf(stderr, "read of controller register %#x\n", o);
+    fprintf(stderr, "read of controller register %#x\n", o); /* the FIFOs belong to the DMA */
     abort();
 }
 
 static void in_control(u32 n, u32 v)
 {
     const u32 set = n ? 0x03ec87ffu : 3u; /* packet size, active, type, stall, FIFO: EP0 takes MPS and a stall */
-    const u32 had_nak = in[n].flags & B(6);
+    const u32 had_nak = in[n].flags & B(NAK_ACTIVE);
     in[n].ctl = (in[n].ctl & ~set) | (v & (set | B(STALL)));
     if (v & B(DATA0)) in[n].ctl &= ~B(PID);
     if (v & B(SNAK)) {
         if (!(v & B(DISABLE))) assert(!had_nak); /* W1C DIEPINT.INEPNakEff must be cleared before waiting on SNAK */
-        in[n].ctl |= B(NAK_ON), in[n].flags |= B(6);
+        in[n].ctl |= B(NAK_ON), in[n].flags |= B(NAK_ACTIVE);
     }
     if (v & B(CNAK)) in[n].ctl &= ~B(NAK_ON); /* CNAK does not clear W1C DIEPINT.INEPNakEff */
     if (v & B(DISABLE)) {
         assert(!(v & B(ENABLE)) && (in[n].ctl & B(ENABLE)) && had_nak);
         in[n].ctl &= ~B(ENABLE);
-        in[n].flags |= B(1);
+        in[n].flags |= B(DISABLED);
     } else if (v & B(ENABLE) && !(in[n].ctl & B(ENABLE))) {
-        in[n].packets = in[n].tsiz >> 19;
-        in[n].bytes = in[n].unloaded = in[n].tsiz & 0x7ffffu;
-        in[n].packet_words = 0u;
-        in[n].known_free = 0u;
-        assert(!(in[n].flags & B(6)));
-        assert(in[n].packets - 1u < (n ? 127u : 1u) && in[n].bytes <= 64u * in[n].packets);
+        in[n].bytes = in[n].left;
+        in[n].ready = now + dma_ns;
+        assert(gahbcfg & B(5) && !(in[n].dma & 3u));
+        assert(!(in[n].flags & B(NAK_ACTIVE)));
+        assert(in[n].packets - 1u < (n ? 127u : 1u) && in[n].bytes <= 64u * in[n].packets); /* a counter of 7 bits */
         assert(in[n].packets == 1u || in[n].bytes > 64u * (in[n].packets - 1u));
         assert(!in[n].words); /* leftovers of the last transfer */
         if (n) {
-            assert(configuration == 1u && !(in[1].flags & B(0)));
+            assert(configuration == 1u && !(in[1].flags & B(DONE)));
             assert((in[1].ctl & 0x03ec87ffu) == (1u << 22 | 2u << 18 | B(ACTIVE) | 64u));
         } else {
             assert((in[0].ctl & 3u) == 0u);
@@ -236,9 +251,12 @@ static void out_control(u32 n, u32 v)
     out[n].ctl = (out[n].ctl & ~set) | (v & (set | B(STALL)));
     if (v & B(DATA0)) out[n].ctl &= ~B(PID);
     if (v & B(SNAK)) out[n].ctl |= B(NAK_ON);
-    if (v & B(CNAK)) out[n].ctl &= ~B(NAK_ON);
+    if (v & B(CNAK)) {
+        assert(n || answered); /* data behind a SETUP packet could lock up the DMA. Only an answer is followed by none */
+        out[n].ctl &= ~B(NAK_ON);
+    }
     if (v & B(ENABLE) && !(out[n].ctl & B(ENABLE))) {
-        assert((out[n].tsiz & 0x1fffffffu) == (1u << 19 | 64u));
+        assert(out[n].tsiz == ((n ? 0u : 3u << 29) | 1u << 19 | 64u) && out[n].dma && gahbcfg & B(5));
         if (n) assert((out[1].ctl & 0x000c87ffu) == (2u << 18 | B(ACTIVE) | 64u));
         out[n].ctl |= B(ENABLE);
     }
@@ -249,20 +267,24 @@ static void core_write(u32 o, u32 v)
     u32 n = o >> 5 & 1u;
     assert(!(sys.rst0 & B(23)) && sys.clk0 & B(23));
     switch (o) {
+    case 0x008: /* internal DMA, bursts of 4, no interrupt. Its own memory has to be known by then */
+        assert(v == (B(5) | 3u << 1) && gdfifocfg);
+        gahbcfg = v;
+        return;
     case 0x00c: gusbcfg = v; return;
     case 0x010:
         busy_reads = core_stuck ? ~0u : 3u;
         if (v & B(0)) core_defaults();
-        if (v & B(4)) rx_in = rx_out = rx_words = rx_due = 0u;
         for (u32 i = 0u; i < 2u && v & B(5); ++i) {
             if ((v >> 6 & 31u) != i && (v >> 6 & 31u) != 16u) continue;
             assert(!(in[i].ctl & B(ENABLE)));
-            in[i].words = in[i].fifo_pkts = 0u;
+            in[i].words = in[i].fifo_pkts = in[i].left = 0u;
         }
         return;
     case 0x014: gintsts &= ~v; return;
     case 0x024: grxfsiz = v; return;
     case 0x028: in[0].start = v & 0xffffu; in[0].depth = v >> 16; return;
+    case 0x05c: assert(!gahbcfg); gdfifocfg = v; return;
     case 0x104: in[1].start = v & 0xffffu; in[1].depth = v >> 16; return;
     case 0x800: /* a new address counts once its request is complete */
         assert((v & 0xfc7c0007u) == 0x08100007u);
@@ -270,33 +292,21 @@ static void core_write(u32 o, u32 v)
         if (!(v >> 4 & 127u)) own_address = 0u;
         return;
     case 0x804: dctl = v; return;
+    case 0x810: diepmsk = v; return;
+    case 0x814: doepmsk = v; return;
+    case 0x81c: daintmsk = v; return;
     case 0x900: case 0x920: in_control(n, v); return;
     case 0x908: case 0x928: in[n].flags &= ~v; return;
-    case 0x910: case 0x930: assert(!(in[n].ctl & B(ENABLE))); in[n].tsiz = v; return;
+    case 0x910: case 0x930:
+        assert(!(in[n].ctl & B(ENABLE)));
+        in[n].packets = v >> 19;
+        in[n].left = v & 0x7ffffu;
+        return;
+    case 0x914: case 0x934: assert(!(in[n].ctl & B(ENABLE))); in[n].dma = v; return;
     case 0xb00: case 0xb20: out_control(n, v); return;
     case 0xb08: case 0xb28: out[n].flags &= ~v; return;
-    case 0xb10: case 0xb30:
-        if (out[n].ctl & B(ENABLE)) assert(!((out[n].tsiz ^ v) & 0x1fffffffu)); /* armed already: only the same again */
-        out[n].tsiz = v;
-        return;
-    case 0x1000: case 0x2000:
-        n = o / 0x1000u - 1u;
-        assert(in[n].ctl & B(ENABLE) && in[n].unloaded);
-        if (!in[n].packet_words) { /* only whole packets may be started */
-            in[n].packet_words = ((in[n].unloaded < 64u ? in[n].unloaded : 64u) + 3u) / 4u;
-            assert(in[n].fifo_pkts < 7u); /* 3-bit hardware packet-in-FIFO counter wraps at 8 and stalls */
-            assert(in[n].depth - in[n].words >= in[n].packet_words);
-            if (n) assert(in[n].known_free >= in[n].packet_words);
-        }
-        if (!--in[n].packet_words) {
-            in[n].fifo_pkts = (in[n].fifo_pkts + 1u) & 7u;
-            if (n) in[n].known_free = 0u; /* DTXFSTS must be re-read before the next packet */
-        } else if (n) {
-            --in[n].known_free;
-        }
-        in[n].fifo[in[n].words++] = v;
-        in[n].unloaded -= in[n].unloaded < 4u ? in[n].unloaded : 4u;
-        return;
+    case 0xb10: case 0xb30: assert(!(out[n].ctl & B(ENABLE))); out[n].tsiz = v; return;
+    case 0xb14: case 0xb34: assert(!(out[n].ctl & B(ENABLE))); out[n].dma = v; return;
     }
     fprintf(stderr, "write to controller register %#x\n", o);
     abort();
@@ -342,7 +352,8 @@ void ebm_host_write(u32 a, u32 v)
         if (v & B(20)) { /* the point of no return: everything has to be ready */
             assert(rtc.wdt_conf & B(31) && sys.pad[0] >> 10 == 3u && sys.pad[1] >> 10 == 3u && gusbcfg & B(30));
             assert(sys.wrap & B(12) && in[0].start == grxfsiz && in[1].start == in[0].start + in[0].depth);
-            assert(in[1].start + in[1].depth <= 200u && in[1].depth <= 7u * 16u && grxfsiz >= 13u + 1u + 34u + 14u);
+            assert(in[1].depth <= 7u * 16u && grxfsiz >= 13u + 1u + 34u + 14u);
+            assert(gahbcfg && gdfifocfg >> 16 >= in[1].start + in[1].depth && (gdfifocfg >> 16) + 14u <= 256u);
             opened = now;
         }
         break;
@@ -367,7 +378,7 @@ static int addressed(u32 address, u32 n)
     if (bus != OTG_LINK || address != own_address) return 0;
     if (!n && setup_open) { /* the first packet after SETUP packets closes that stage */
         setup_open = 0u;
-        if (!(out[0].flags & B(3))) received(4u, 0u, NULL, 0u);
+        if (!(out[0].flags & (B(SETUP_DONE) | B(STATUS_SEEN)))) out[0].flags |= B(SETUP_DONE);
     }
     return 1;
 }
@@ -377,8 +388,8 @@ static int ask_in(u32 address, u32 n, u8 *data)
     if (!addressed(address, n) || !(in[n].ctl & B(ACTIVE))) return SILENCE;
     if (in[n].ctl & B(STALL)) return STALLED;
     u32 k = in[n].bytes < 64u ? in[n].bytes : 64u;
-    if (!(in[n].ctl & B(ENABLE)) || in[n].ctl & B(NAK_ON) || (k && !in[n].fifo_pkts) || in[n].words * 4u < k) {
-        in[n].flags |= B(13) | (!in[n].fifo_pkts ? B(4) : 0u);
+    if (!(in[n].ctl & B(ENABLE)) || in[n].ctl & B(NAK_ON) || (k && !in[n].fifo_pkts)) {
+        in[n].flags |= B(NAK_SENT) | (!in[n].fifo_pkts ? B(ASKED_EMPTY) : 0u);
         return NAK;
     }
     memcpy(data, in[n].fifo, k);
@@ -388,28 +399,36 @@ static int ask_in(u32 address, u32 n, u8 *data)
 static void took_in(u32 n, u32 k)
 {
     u32 words = (k + 3u) / 4u;
-    in[n].words -= words;
-    memmove(in[n].fifo, in[n].fifo + words, 4u * in[n].words);
     if (k) {
-        assert(in[n].fifo_pkts);
+        assert(in[n].fifo_pkts && in[n].words >= words);
         --in[n].fifo_pkts;
+        in[n].words -= words;
+        memmove(in[n].fifo, in[n].fifo + 4u * words, 4u * in[n].words);
     }
     in[n].bytes -= k;
     in[n].ctl ^= B(PID);
     if (!n && !k) own_address = dcfg >> 4 & 127u;
     if (--in[n].packets) return;
     in[n].ctl = (in[n].ctl & ~B(ENABLE)) | B(NAK_ON);
-    in[n].flags |= B(0);
+    in[n].flags |= B(DONE);
+}
+
+/* The DMA stores a packet, and then the endpoint is off until the driver is ready for another one. */
+static void store(u32 n, const u8 *data, u32 k, u32 flags)
+{
+    if (k) memcpy(memory(out[n].dma), data, k);
+    out[n].dma += (k + 3u) & ~3u;
+    out[n].ctl = (out[n].ctl & ~B(ENABLE)) | B(NAK_ON);
+    out[n].flags |= B(DONE) | flags;
 }
 
 static int send_out(u32 address, u32 n, const u8 *data, u32 k)
 {
     if (!addressed(address, n) || !(out[n].ctl & B(ACTIVE))) return SILENCE;
     if (out[n].ctl & B(STALL)) return STALLED;
-    if (!(out[n].ctl & B(ENABLE)) || out[n].ctl & B(NAK_ON) || grxfsiz - rx_words < 18u) return NAK;
-    received(2u, n, data, k);
-    received(3u, n, NULL, 0u);
-    out[n].ctl = ((out[n].ctl ^ B(PID)) & ~B(ENABLE)) | B(NAK_ON);
+    if (!(out[n].ctl & B(ENABLE)) || out[n].ctl & B(NAK_ON)) return NAK;
+    out[n].ctl ^= B(PID);
+    store(n, data, k, n ? 0u : B(STATUS_SEEN));
     return 0;
 }
 
@@ -418,23 +437,22 @@ static void send_setup(u32 address, const u8 *data)
     if (bus != OTG_LINK || address != own_address) return;
     assert(dsts_read && !(gintsts & B(13)) && (in[0].ctl & 3u) == 0u);
     assert(out[0].ctl & B(ENABLE)); /* DWC2 >= v3.00a requires DOEPCTL0.EPENA = 1 to accept SETUP */
-    assert(out[0].tsiz >> 29); /* room for one more */
-    out[0].tsiz -= 1u << 29;
-    received(6u, 0u, data, 8u);
+    answered = data[0] >> 7 && (data[6] || data[7]);
+    store(0u, data, 8u, B(SETUP_STORED));
     in[0].ctl = (in[0].ctl & ~B(STALL)) | B(NAK_ON);
-    out[0].ctl = (out[0].ctl & ~(B(STALL) | B(ENABLE))) | B(NAK_ON);
+    out[0].ctl &= ~B(STALL);
     setup_open = 1u;
     if (data[0] == 0u && data[1] == 9u) configuration = data[2];
 }
 
 /* ---- The host: a list of things to do ---- */
 
-enum { REST, RESET, CONTROL, LETTER, READ, READ_ALL, AWAY, FORGET, PULL, RANDOM };
+enum { REST, RESET, CONTROL, LETTER, READ, READ_ALL, READ_LINE, AWAY, FORGET, SUSPEND, PULL, RANDOM };
 typedef struct { u8 what, type, request; u16 value, index, length; int expect; } step_t;
 #define ASK(type, request, value, index, length, expect) { CONTROL, type, request, value, index, length, expect }
 #define DO(what)                { what, 0u, 0u, 0u, 0u, 0u, 0 }
 #define FOR(what, ms)           { what, 0u, 0u, ms, 0u, 0u, 0 }
-#define SAY(letter)             { LETTER, 0u, 0u, letter, 0u, 0u, 0 }
+#define SAY(letter)             { LETTER, 0u, 0u, letter, 0u, 0u, 0 } /* 0: an empty packet */
 #define UNHALT(endpoint)        ASK(0x02u, 1u, 0u, endpoint, 0u, 0)
 #define STATISTICS              ASK(0xc0u, 1u, 0u, 0u, 64u, 12)
 #define ENUMERATE               DO(RESET), ASK(0x00u, 5u, 9u, 0u, 0u, 0), ASK(0x00u, 9u, 1u, 0u, 0u, 0)
@@ -444,7 +462,7 @@ static u8 answer[64][256];
 static u32 done, phase, address, in_pid, out_pid, last_n, control_n;
 static u64 since;
 static u8 setup[8], packet[64], wire[1u << 22];
-static u32 wire_n, parsed, closed, packets;
+static u32 wire_n, parsed, closed, packets, empty; /* empty: packets without data in the middle of a capture */
 
 static void next(int result)
 {
@@ -513,6 +531,7 @@ static void read_stream(void)
         memcpy(wire + wire_n, packet, last_n);
         wire_n += last_n;
         ++packets;
+        empty += !last_n && !closed;
         for (u32 size; !closed && wire_n - parsed >= 28u; parsed += 28u + size) {
             memcpy(&size, wire + parsed + 20u, 4u);
             if (wire_n - parsed < 28u + size) break;
@@ -520,7 +539,7 @@ static void read_stream(void)
         }
         phase = 0u;
         host_due = now + 3400u;
-        if (closed && last_n < 64u) next(0);
+        if (closed && last_n < 64u && (step->what != READ_LINE || wire[wire_n - 1u] == '\n')) next(0);
         return;
     }
     if (step->what == READ && now - since >= step->value * MS && in_pid) { /* leave the data toggle set */
@@ -569,28 +588,28 @@ static void host_step(void)
     case LETTER:
         packet[0] = (u8)step->value;
         assert((out[1].ctl >> PID & 1u) == out_pid);
-        if (send_out(address, 1u, packet, 1u)) {
+        if (send_out(address, 1u, packet, !!step->value)) {
             assert(now - since < 500u * MS);
             return;
         }
         out_pid ^= 1u;
         next(0);
         return;
-    case READ: case READ_ALL: read_stream(); return;
+    case READ: case READ_ALL: case READ_LINE: read_stream(); return;
     case AWAY:
         if (now - since >= step->value * MS) next(0);
         return;
     case FORGET:
-        wire_n = parsed = closed = packets = 0u;
+        wire_n = parsed = closed = packets = 0u; /* but not empty */
         next(0);
         return;
-    case PULL:
+    case SUSPEND: case PULL:
         if (phase++ == 0u) {
             host_due = now + 3u * MS;
             return;
         }
         gintsts |= B(11);
-        pulled = now;
+        if (step->what == SUSPEND) next(0); else pulled = now;
         return;
     case RANDOM: {
         static step_t s;
@@ -642,6 +661,28 @@ static int timed_send(ebm_capture_t *c, u32 codec, u32 lanes, const i16 *x, u32 
 #undef ebm_capture_send
 #undef main
 
+#define main stall_main
+#include "../../bench/firmware/otg_stall_main.c"
+#undef main
+
+/* The other core of that one. It takes no time here, but each pair of samples comes at its moment: every 4 us. */
+static void core_1(void)
+{
+    static u64 due;
+    if (!go) due = now;
+    while (go && (go == 'L' ? now >= due : at.word != HEAD || ebm_otg_room() >= FRAME || stop)) {
+        if (at.word == HEAD && stop) go = 0u; else make_pair();
+        due += 4000u;
+    }
+}
+
+int ebm_cpu1_start(ebm_cpu1_fn_t fn)
+{
+    assert(fn == core1);
+    other_core = core_1;
+    return 1;
+}
+
 /* ---- Scenarios ---- */
 
 /* The ROM loader is about to start, and esptool can reach it. */
@@ -651,7 +692,7 @@ static void back_in_rom(int cause)
     assert(cause == CORE_RESET && bus == SERIAL_JTAG && bus_changes == 4 && serial_restarted);
     assert(rtc.option1 == 1u && !(rtc.wdt_conf & B(31)) && rtc.usb_conf == 0u);
     assert(ebm_otg_diag.grxfsiz == 64u && ebm_otg_diag.gnptxfsiz == (16u << 16 | 64u));
-    assert(ebm_otg_diag.dieptxf1 == (112u << 16 | 80u) && ebm_otg_diag.dsts == (3u << 1));
+    assert(ebm_otg_diag.dieptxf1 == (112u << 16 | 80u) && ebm_otg_diag.dsts == (3u << 1) && ebm_otg_diag.gahbcfg == 0x26u);
     assert(now - opened < 15200u * MS);
 }
 
@@ -718,7 +759,7 @@ static const step_t k_enumerate[] = {
     ASK(0x82u, 0u, 0u, 0x81u, 2u, 2),           /* and an endpoint */
     ASK(0x81u, 10u, 0u, 0u, 1u, 1),
     STATISTICS,
-    ASK(0xc0u, 1u, 1u, 0u, 64u, 36),            /* 22: live diagnostic register snapshot */
+    ASK(0xc0u, 1u, 1u, 0u, 64u, 44),            /* 22: live diagnostic register snapshot */
     ASK(0xc0u, 1u, 2u, 0u, 64u, STALLED),       /* unknown wValue */
     ASK(0xc0u, 2u, 0u, 0u, 64u, STALLED),       /* unknown vendor requests, */
     ASK(0x40u, 1u, 0u, 0u, 8u, STALLED),        /* one with data */
@@ -787,7 +828,11 @@ static void check_speed(int cause, u32 codec, const char *name)
     assert(stats[0] == wire_n && k >= 1190u && packets <= wire_n / 64u + 3u && stats[2] <= 3u);
 }
 
-static void check_raw(int cause) { check_speed(cause, EBM_RAW, "raw"); }
+static void check_raw(int cause)
+{
+    check_speed(cause, EBM_RAW, "raw");
+    assert(!ebm_otg_stats.starved); /* what the host wanted before the first frame does not count */
+}
 static void check_rice(int cause) { check_speed(cause, EBM_DELTA_RICE, "compressed"); }
 static void raw(void) { boot(k_raw, check_raw); }
 static void rice(void) { boot(k_rice, check_rice); }
@@ -803,7 +848,7 @@ static int records(void)
     assert(ebm_otg_open(2u) && !ebm_usb_write(p, 300u, 1)); /* not configured yet: refused and forgotten */
     while (!ebm_otg_command()) assert(ebm_otg_poll());
     ebm_otg_begin();
-    assert(!ebm_otg_open(61u) && ebm_otg_room() == 8192u);
+    assert(!ebm_otg_open(EBM_OTG_LONGEST + 1u) && ebm_otg_room() == 8192u);
     for (u32 n = 1u; n <= 300u; ++n) {
         for (u32 i = 0u; i < n; ++i) p[i] = (u8)(sent++ * 167u >> 4);
         assert(n < 3u || ebm_usb_write(p, n / 3u, 0));
@@ -815,11 +860,17 @@ static int records(void)
         assert(ebm_usb_write(p, n, 1) && ebm_otg_room() >= 8192u - n && ebm_otg_room() < 8192u);
         assert(ebm_usb_drain() && ebm_otg_room() == 8192u);
     }
+    /* A piece that is written in place does not end a record: no empty packet follows. */
+    u8 *piece = ebm_otg_claim(64u);
+    assert(piece);
+    for (u32 i = 0u; i < 64u; ++i) piece[i] = (u8)(sent++ * 167u >> 4);
+    ebm_otg_commit(64u);
+    for (const u32 t = ebm_otg_ms() + 3u; ebm_otg_ms() < t;) assert(ebm_otg_poll());
     ebm_otg_close();
 }
 static void check_records(int cause)
 {
-    u32 bytes = 512u + 2048u, expected = (512u / 64u + 1u) + (2048u / 64u + 1u);
+    u32 bytes = 512u + 2048u + 64u, expected = (512u / 64u + 1u) + (2048u / 64u + 1u) + 1u;
     back_in_rom(cause);
     for (u32 n = 1u; n <= 300u; ++n) bytes += n, expected += n / 64u + 1u; /* full packets, then a short one */
     assert(wire_n == bytes && packets == expected);
@@ -827,24 +878,137 @@ static void check_records(int cause)
 }
 static void any_length(void) { program = records; boot(k_records, check_records); }
 
+/* Exactly 128 pieces of 64 bytes fit into the queue. Then come larger ones, with 150 us of work for each. Nobody polls
+ * meanwhile. So when a transfer ends, enough has to be left in the queue for a longer one. */
+static int pieces(void)
+{
+    static const u8 p[512];
+    u32 n = 0u;
+    assert(ebm_otg_open(2u));
+    while (!ebm_otg_command()) assert(ebm_otg_poll());
+    ebm_otg_begin();
+    for (; n < 200u && ebm_otg_claim(64u); ++n) ebm_otg_commit(64u);
+    assert(n == 128u && !ebm_otg_room());
+    for (u32 i = 0u; i < 500u; ++i) {
+        spend(150000u);
+        assert(ebm_usb_write(p, sizeof p, 0));
+    }
+    ebm_otg_close();
+}
+static void check_pieces(int cause)
+{
+    back_in_rom(cause);
+    assert(wire_n > 490u * 512u && !ebm_otg_stats.starved);
+}
+static void busy_program(void) { program = pieces; boot(k_records, check_pieces); }
+
+/* bench/firmware/otg_stall_main.c: the source keeps its time while the PC pauses. Before the host begins, the bus is quiet. */
+#define LIVE(...) \
+    DO(SUSPEND), ENUMERATE, UNHALT(0x81u), SAY('L'), FOR(READ, 300u), __VA_ARGS__, SAY('S'), FOR(READ_ALL, 600u), FOR(READ_LINE, 50u), \
+    SAY('Q'), DO(REST)
+static const step_t k_live[] = {
+    LIVE(FOR(AWAY, 100u), FOR(READ, 700u), FOR(AWAY, 150u), FOR(READ, 900u), FOR(AWAY, 200u), FOR(READ, 1100u))
+};
+static const step_t k_overrun[] = { LIVE(FOR(AWAY, 450u), FOR(READ, 300u)) };
+static const step_t k_flat_out[] = {
+    ENUMERATE, SAY('F'), FOR(READ, 1000u), SAY('S'), FOR(READ_ALL, 600u), FOR(READ_LINE, 50u), SAY('Q'), DO(REST)
+};
+static const step_t k_three[] = {
+    ENUMERATE, SAY('L'), FOR(READ, 50u), SAY('S'), FOR(AWAY, 50u), UNHALT(0x81u), DO(FORGET),
+    SAY('L'), FOR(READ, 50u), SAY('S'), FOR(READ_ALL, 100u), FOR(READ_LINE, 50u), DO(FORGET),
+    SAY('L'), FOR(READ, 500u), SAY('S'), FOR(READ_ALL, 100u), FOR(READ_LINE, 50u), SAY('Q'), DO(REST)
+};
+
+/* Every frame that has arrived is exactly the one with its number. Returns how many are missing. */
+static u32 check_source(void)
+{
+    static u32 f[WORDS];
+    const u8 *p = wire;
+    u32 frames = 0u, next_number = 0u, lost = 0u, gaps = 0u, h[7];
+    u64 total[3];
+    for (;; p += FRAME) {
+        memcpy(h, p, sizeof h);
+        assert(h[0] == 0x314d4245u && !h[3]);
+        if (h[1] >> 8 & 1u) break;
+        memcpy(f, p, sizeof f);
+        assert(h[1] == 1u && h[4] == SAMPLES && h[5] == 2u * SAMPLES && h[2] >= next_number);
+        assert(h[6] == ~ebm_crc32c_update(ebm_crc32c_update(0xffffffffu, p, 24u), p + 28, h[5]));
+        for (u32 i = HEAD; i < WORDS; ++i) assert(f[i] == (h[2] * (WORDS - HEAD) + i - HEAD + 1u) * 0x9e3779b1u);
+        gaps += h[2] != next_number;
+        lost += h[2] - next_number;
+        next_number = h[2] + 1u;
+        ++frames;
+    }
+    memcpy(total, p + 28, sizeof total);
+    lost += h[2] - next_number; /* the last ones */
+    assert(h[6] == ~ebm_crc32c_update(ebm_crc32c_update(0xffffffffu, p, 24u), p + 28, h[5]) && p[52] == !lost);
+    assert(total[1] == frames && total[2] == lost && total[0] == (u64)(frames + lost) * SAMPLES && gaps == !!lost);
+    assert(frames == source.frames && lost == source.dropped && !memcmp(p + 53, "REPORT live=", 12u));
+    printf("%u frames, %u lost. At most %u of %u bytes queued, %u pauses\n", frames, lost, source.high, QUEUE, source.pauses);
+    if (!save_as) return lost;
+    FILE *out_file = fopen(save_as, "wb");
+    assert(out_file && fwrite(wire, 1u, wire_n, out_file) == wire_n && !fclose(out_file));
+    return lost;
+}
+
+static void check_live(int cause)
+{
+    back_in_rom(cause);
+    assert(!check_source() && source.pauses == 3u && ebm_otg_stats.starved < 20u && !empty);
+    assert(source.high > 200u * 1003u && source.high < 200u * 1003u + 4u * FRAME);
+    for (u32 i = 0u; i < 3u; ++i) { /* it has grown by the length of each pause, and every time all of it went out again */
+        const pause_t *q = &source.pause[i];
+        const u32 bytes = (100u + 50u * i) * 1003u;
+        assert(q->high > bytes && q->high < bytes + 4u * FRAME && q->begin < q->top && q->top < q->end);
+    }
+}
+static void check_overrun(int cause)
+{
+    back_in_rom(cause);
+    assert(source.high == QUEUE && check_source() >= (450u * 1003u - QUEUE) / FRAME);
+}
+/* One second and a full queue. A controller that is late after each transfer loses half a millisecond every time. */
+static void check_flat_out(int cause)
+{
+    const u32 transfers = wire_n / FRAME;
+    back_in_rom(cause);
+    assert(!check_source());
+    if (dma_ns < 3400u) assert(wire_n > 1190000u + QUEUE - 2u * FRAME && ebm_otg_stats.starved <= 1u);
+    else assert(wire_n < 1120000u + QUEUE && ebm_otg_stats.starved + 3u >= transfers && ebm_otg_stats.starved <= transfers);
+}
+/* Three recordings. The host clears the endpoint before it has the end of the first one, and takes all of the second. Neither
+ * leaves anything behind for the next one, and the third gets once around the queue. */
+static void check_three(int cause)
+{
+    back_in_rom(cause);
+    assert(!check_source() && source.frames > QUEUE / FRAME && !empty);
+}
+static void live(void) { program = stall_main; boot(k_live, check_live); }
+static void overrun(void) { program = stall_main; prefetch = 1u; boot(k_overrun, check_overrun); }
+static void flat_out(void) { program = stall_main; prefetch = 1u; boot(k_flat_out, check_flat_out); }
+static void late_dma(void) { program = stall_main; dma_ns = 5000u; boot(k_flat_out, check_flat_out); }
+static void three(void) { program = stall_main; boot(k_three, check_three); }
+
 /* The program on the PC stops for 5 seconds, then goes on: nothing may be lost. */
 static const step_t k_pause[] = {
-    ENUMERATE, SAY('R'), FOR(READ, 50u), FOR(AWAY, 5000u), FOR(READ, 50u), SAY('S'), FOR(READ_ALL, 100u),
+    ENUMERATE, SAY('R'), FOR(READ, 50u), SAY(0u), FOR(AWAY, 5000u), FOR(READ, 50u), SAY('S'), FOR(READ_ALL, 100u),
     SAY('Q'), DO(REST)
 };
 static void check_pause(int cause) { back_in_rom(cause); check_capture(EBM_RAW, 40u); }
 static void host_pause(void) { boot(k_pause, check_pause); }
 
-/* It is killed in the middle of a capture and started again. It clears the endpoint first, or resets the device. */
+/* It is killed in the middle of a capture and started again. It clears the endpoint first, or resets the device. In between,
+ * the PC may let the bus sleep. What was queued for the first capture is no reason to leave then. */
 #define AGAIN(...) \
     ENUMERATE, SAY('R'), FOR(READ, 50u), FOR(AWAY, 20u), __VA_ARGS__, DO(FORGET), SAY('C'), FOR(READ, 50u), SAY('S'), \
     FOR(READ_ALL, 100u), STATISTICS, SAY('Q'), DO(REST)
-static const step_t k_cleared[] = { AGAIN(UNHALT(0x81u)) }, k_reset[] = { AGAIN(ENUMERATE) };
+static const step_t k_cleared[] = { AGAIN(UNHALT(0x81u), DO(SUSPEND)) }, k_reset[] = { AGAIN(ENUMERATE) };
 static void check_again(int cause)
 {
     u32 bytes;
     back_in_rom(cause);
     check_capture(EBM_DELTA_RICE, 20u);
+    assert(!empty);
     memcpy(&bytes, answer[(done - 2u) % 64u], sizeof bytes);
     assert(bytes == wire_n);
 }
@@ -934,6 +1098,11 @@ static void run(const char *name, void (*scenario)(void))
 
 int main(int argc, char **argv)
 {
+    if (argc == 2) {
+        save_as = argv[1];
+        RUN(live);
+        return 0;
+    }
     save_as = argc == 3 ? argv[1] : NULL;
     RUN(raw);
     save_as = argc == 3 ? argv[2] : NULL;
@@ -941,6 +1110,12 @@ int main(int argc, char **argv)
     if (save_as) return 0;
     RUN(enumerate);
     RUN(any_length);
+    RUN(busy_program);
+    RUN(live);
+    RUN(overrun);
+    RUN(flat_out);
+    RUN(late_dma);
+    RUN(three);
     RUN(host_pause);
     RUN(started_again);
     RUN(reset_again);
