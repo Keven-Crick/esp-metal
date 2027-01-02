@@ -174,6 +174,14 @@ def check_drivers(tmp):
                         f'    ebm_timer_irq_start(1000, tick, NULL);\n    ebm_uart_init(21, -1, 9600);\n    {more}\n    EBM_PROBE_EMIT();\n'))
         info = make_info(tmp / chip)
         assert info['ok'] and b'PROBE' in Path(info['binary_path']).read_bytes(), info  # so -DEBM_PROBE has reached the compiler
+    for chip in ('s3', 'c6', 'c5'):  # the same calls, with other files on each chip
+        made = new_app(tmp / f'radio_{chip}', 'starter', chip, '--drivers', 'radio')
+        assert made.returncode == 0 and 'RAM image' in made.stdout, made.stdout
+        main = tmp / f'radio_{chip}' / 'main.c'
+        main.write_text(main.read_text().replace('int main(void)\n{\n', 'static ebm_radio_t radio;\n\nint main(void)\n{\n    ebm_radio_open(&radio);\n'
+                        '    ebm_radio_tune(&radio, 2437000000ull, 0);\n    ebm_radio_stream_start(&radio, 250000, 8);\n'))
+        info = make_info(tmp / f'radio_{chip}')
+        assert info['ok'] and info['rom_calls'] == 0, info
 
 
 def check_doctor(tmp):

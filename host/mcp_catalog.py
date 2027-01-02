@@ -394,17 +394,18 @@ WORKFLOW_GUIDES: tuple[GuideSpec, ...] = (
         id="rf-safety",
         title="RF Safety, Transmit Protection, and Heltec V4.3 Park Mode",
         summary="Receive-only radio rules, Tier 1-5 evidence scale, and why Heltec V4.3 stock firmware must not boot unchecked.",
-        chips=("s3", "c5"),
+        chips=("s3", "c5", "c6"),
         apps=("sx1262_rx", "heltec_park", "live_sdr", "rf_rx", "c5_iq_probe", "bringup", "sdr_dsp_bench", "rf_sense"),
         drivers=("sx1262", "radio"),
         keywords=("rf", "radio", "tx", "rx", "receiver", "lte", "wifi", "bluetooth", "lora", "868", "heltec", "park", "sx1262", "antenna", "tier", "compliance", "sdr", "iq", "rtl_tcp", "sensing", "motion", "breathing", "radar"),
         body=(
             "Radio safety and evidence tiers:\n"
-            "- No zero-SDK image in this repository switches on an RF transmitter. A register setting is never legal permission to transmit; follow local spectrum regulations.\n"
-            "- APP=sx1262_rx (Heltec V4.3) is receive-only: it rejects SX1262 TX commands (0x83, 0xD1, 0xD2), holds front-end CTX (GPIO5) and CPS (GPIO46) low, and releases the stock pin holds on GPIO2/GPIO7 only after setting safe levels. Tier 2: it locks 37.0-1430.0 MHz and responds to on-board crystal harmonics, but NO external signal has been received or decoded.\n"
-            "- CHIP=c5 APP=live_sdr, rf_rx and c5_iq_probe (XIAO ESP32-C5, RAM only) tune 2096-2826 and 4730-6364 MHz, nothing else. The driver refuses the transmitter's power, clock and analog blocks. Tier 4 between 2120 and 2600.55 MHz (LTE, 5G, Bluetooth and Wi-Fi decoded), Tier 3 at 5220 and 5745 MHz. Use web/sdr.html or host/sdr_bridge.py (rtl_tcp). Limits and origin of the driver: docs/C5_RADIO.md.\n"
-            "- APP=sdr_dsp_bench and APP=rf_sense use no radio. The first streams a computed signal. The second checks itself, then G starts live sensing on an ADC pin (S3 GPIO1, C3 GPIO3, classic GPIO34; at most 3.3 V) for web/sense.html. Not tried in a real room. Not for medical or safety use.\n"
-            "- CRITICAL HELTEC V4.3 TRAP: Stock firmware auto-transmits LoRa near 868 MHz on boot (~every 7 s), which is licensed in the US. Never boot it unless authorized to transmit there. Instead flash APP=heltec_park (1,008 B) to hold SX1262 in reset and cut front-end power. firmware_flash enforces a safety_gate against accidental Heltec stock restores."
+            "- No zero-SDK image here switches on a transmitter. A register setting is never legal permission to transmit; follow local spectrum law.\n"
+            "- radio/ebm_radio.h receives with the radio inside S3, C6 and C5, only from RAM. Tier 4: Wi-Fi beacons and Bluetooth on S3 and C6, LTE on C6 and C5. It reads the transmitter's switches back around every tuning and recording. Sensitivity was never measured. What came in where, limits and origin: docs/RADIO.md.\n"
+            "- CHIP=c5 APP=live_sdr, rf_rx and c5_iq_probe (RAM only) tune 2096-2826 and 4730-6364 MHz. Tier 4 between 2120 and 2600.55 MHz (LTE, 5G, Bluetooth and Wi-Fi decoded), Tier 3 at 5220 and 5745 MHz. Use web/sdr.html or host/sdr_bridge.py (rtl_tcp). Details: docs/C5_RADIO.md.\n"
+            "- APP=sx1262_rx (Heltec V4.3) rejects the SX1262's transmit commands and keeps the front end's GPIO5 and GPIO46 low. Tier 2: it locks 37.0-1430.0 MHz, but no outside signal has been received.\n"
+            "- APP=sdr_dsp_bench and APP=rf_sense use no radio: a computed signal, and live sensing on an ADC pin (S3 GPIO1, C3 GPIO3, classic GPIO34; at most 3.3 V) for web/sense.html. Not tried in a real room. Not for medical or safety use.\n"
+            "- CRITICAL HELTEC V4.3 TRAP: its stock firmware transmits LoRa near 868 MHz about every 7 s from boot, which is licensed in the US. Never boot it unless you may transmit there. Flash APP=heltec_park instead: it holds the SX1262 in reset and cuts the front end's power. firmware_flash has a safety_gate against restoring the stock firmware by accident."
         ),
     ),
     GuideSpec(
@@ -449,6 +450,7 @@ class CapabilitySpec:
     chips: dict[str, str] = field(default_factory=dict)  # evidence for each chip that has it, never carried over to another
     header: str = ""
     sources: tuple[str, ...] = ()  # if it is ready, all that has to be linked. Otherwise where to copy from
+    chip_sources: dict[str, tuple[str, ...]] = field(default_factory=dict)  # the same for one chip, where they are not the same for all
     signatures: tuple[str, ...] = ()  # the functions that most programs need
     more_signatures: tuple[str, ...] = ()  # others, for detail="full"
     lacks: dict[str, tuple[str, ...]] = field(default_factory=dict)  # for a chip, those of these functions that its header does not have
@@ -515,6 +517,8 @@ YOUR_PINS = "those that you choose"
 _DMA_MAP = (
     "GDMA channels: 0 for displays and the SX1262, 1 for I2S sound, 2 for ebm_adc.h. The demos with ADC code of their own reset them all."
 )
+
+_RADIO = tuple(f"baremetal/radio/radio_{name}.c" for name in ("math", "core", "capture", "stream"))  # of S3 and C6
 
 CAPABILITIES: tuple[CapabilitySpec, ...] = (
     # ---- Ready to call ----
@@ -1165,11 +1169,11 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
     ),
     CapabilitySpec(
         id="sx1262-rx",
-        name="SX1262 receiver of the Heltec WiFi LoRa 32 V4.3: tuning, signal strength",
+        name="SX1262 receiver on Heltec's LoRa 32 V4.3 board: tuning, signal strength",
         status="ready_to_call",
         doc_ref="docs/RF_EVIDENCE.md#sx1262",
         keywords="lora sx1262 radio receiver rx rssi heltec 868 915 433 mhz subghz sweep spectrum gfsk semtech antenna frequency",
-        drivers=("sx1262", "lora", "radio"),
+        drivers=("sx1262", "lora"),
         chips={"s3": "L4 for the driver. Radio tier 2: no outside signal received or decoded yet"},
         header="baremetal/drivers/sx1262_rx.h",
         sources=("baremetal/drivers/sx1262_rx.c",),
@@ -1196,12 +1200,60 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
         ),
     ),
     CapabilitySpec(
+        id="radio",
+        name="Receiver inside the ESP32-S3, C6 and C5: raw I/Q from their own radio with the same calls, only from RAM",
+        status="ready_to_call",
+        doc_ref="docs/RADIO.md",
+        keywords="radio sdr receiver receive iq raw baseband samples psram 2.4ghz ghz tune pll spectrum wifi bluetooth ble lte beacon sniffer antenna burst capture libphy",
+        drivers=("radio", "sdr", "rf"),
+        chips={"s3": "L3, from RAM only", "c6": "L3, from RAM only", "c5": "L3, from RAM only"},
+        header="baremetal/radio/ebm_radio.h",
+        chip_sources={
+            "s3": (*_RADIO, "baremetal/radio/s3_radio_backend.c"),
+            "c6": (*_RADIO, "baremetal/radio/c6_radio_backend.c"),
+            "c5": ("baremetal/radio/c5_radio_backend.c", "baremetal/c5/rf_rx.c", "baremetal/c5/rf_math.c", "baremetal/c5/stream.c"),
+        },
+        signatures=(
+            "int ebm_radio_open(ebm_radio_t *r)", "int ebm_radio_tune(ebm_radio_t *r, u64 freq_hz, ebm_radio_tune_info_t *info)",
+            "int ebm_radio_stream_start(ebm_radio_t *r, u32 rate_hz, u32 bits)",
+            "int ebm_radio_stream_read(ebm_radio_t *r, void *to, u32 bytes, u32 timeout_us, ebm_radio_block_t *info)",
+            "int ebm_radio_burst(ebm_radio_t *r, const ebm_radio_burst_t *what, ebm_radio_block_t *info)", "int ebm_radio_close(ebm_radio_t *r)",
+        ),
+        more_signatures=(
+            "int ebm_radio_caps(ebm_radio_caps_t *out)", "int ebm_radio_set_gain(ebm_radio_t *r, u32 index)", "int ebm_radio_stream_stop(ebm_radio_t *r)",
+            "int ebm_radio_set_antenna(ebm_radio_t *r, u32 ant)", "int ebm_radio_tx_interlock_ok(const ebm_radio_t *r)",
+            "u64 ebm_radio_period_q16(u32 period_us, i32 crystal_ppb, i32 doppler_ppb)",
+        ),
+        quirk="RAM images only. Start with an ebm_radio_t of zeros. Calls return EBM_RADIO_OK or a negative error. Streams: 250,000 samples/s with 8 bits each for I and Q, or "
+        "500,000 with 4 (C5: 480,000). On S3 and C6 read again within 200 us. On the C5 each read is a block of its own, and samples are missing between two. "
+        "Tuning is not receiving: docs/RADIO.md says what came in. Apache-2.0 only: many register values derive from Espressif's libphy.a.",
+        resource_claims={"RF": "ebm_radio"},
+        ram_only=True,
+        example="bench/firmware/radio_samples_main.c (S3, C6) and bench/firmware/radio_c5_main.c. bench/radio_samples.py decodes on the PC what they send",
+        measured="S3: 8,388,608 samples in one piece at 16 MS/s into PSRAM (that needs opi-psram too), 4 bits each for I and Q. Longest stream tried: 6 s",
+        performance=(
+            "Streams of 6 s without a gap at both rates, on S3 and C6. Nobody has tried a longer one. At the tightest moment, the S3 had 34% of its CPU left. "
+            "The C6 had 40 of 768 us left at 500,000 samples/s, and 3 us at 250,000",
+            "Bursts up to 16 MS/s with 4 bits each for I and Q, so a sample is one byte. The 8 MiB PSRAM of an S3 then holds 0.52 s at 16 MS/s, or 1.57 s at 5.33. "
+            "With 10 bits each, a sample is four bytes",
+            "C5, blocks as long as the memory: 250,000 samples/s with 8 bits, 480,000 with 4 or 1,920,000 with 1",
+        ),
+        notes=(
+            "Decoded on a PC, with the right checksum: Wi-Fi beacons and Bluetooth on S3 and C6, LTE cells on C6 and C5. No LTE on two boards with an S3. "
+            "One board each with a C6 and a C5. Nobody has measured the sensitivity.",
+            "Receive only: each tuning and each recording reads the switches of the transmitter back. That is a check inside the chip. Beside one S3, a second one "
+            "listened and found no transmission, but nobody has shown how well it would hear one.",
+            "Not a clean-room implementation. libphy.a, from Espressif's esp-phy-lib, is under Apache-2.0. It is not linked and not needed.",
+            "S3 and C6 need 128 KiB behind your program for the ring. On the C5, c5-radio has the program for the live waterfall and the 5 GHz results.",
+        ),
+    ),
+    CapabilitySpec(
         id="c5-radio",
         name="Receive-only radio of the ESP32-C5: raw I/Q at 2.4 and 5 GHz, from RAM",
         status="ready_to_call",
         doc_ref="docs/C5_RADIO.md",
-        keywords="radio sdr receiver iq 2.4ghz 5ghz ghz tune pll spectrum waterfall rtl_tcp wifi bluetooth lte antenna libphy",
-        drivers=("radio", "sdr", "rf"),
+        keywords="radio sdr receiver iq 2.4ghz 5ghz ghz tune pll spectrum waterfall live rtl_tcp antenna libphy",
+        drivers=("sdr",),
         chips={"c5": "L3, from RAM only"},
         header="baremetal/c5/rf_rx.h",
         sources=("baremetal/c5/rf_rx.c", "baremetal/c5/rf_math.c", "baremetal/c5/stream.c"),
@@ -1223,6 +1275,7 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
         performance=("live_sdr: 250,000 samples per second with 8 bits each for I and Q, 480,000 with 4 or 1,920,000 with 1. No frame lost in 20 streams of one session",),
         notes=(
             "Elsewhere no outside signal was shown in the setups that were tried. A reset ends the reception, and the board's own firmware is back.",
+            "The part radio has simpler calls for this chip, which are the same on S3 and C6. It uses this driver.",
             "libphy.a is under Apache-2.0. It is not linked and not needed.",
             "Receive only: it refuses the transmitter's power, clock and analog blocks. That is a check inside the chip, not a measurement of its spectrum.",
             "Tune 30 kHz or more beside a signal. At 2.4 GHz, humps about every 20 kHz around the middle come and go. They are no radio signal. "
@@ -1253,7 +1306,7 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
             "S3, from 16 million to 250,000 samples per second: 4.7 cycles per input sample with vector code, 13.9 in plain C",
         ),
         notes=(
-            "c5-radio has filters of its own. It is fastest if n is a multiple of 16.",
+            "The streams of radio and c5-radio have filters of their own. This one is fastest if n is a multiple of 16.",
             "baremetal/dsp/harmonic_sdr.h only plans reception through harmonics of a mixer. On the C5 nothing from outside came in through one.",
         ),
     ),
@@ -1714,9 +1767,9 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
         status="not_implemented",
         doc_ref=_ABSENT,
         keywords="wifi wi-fi bluetooth ble esp-now espnow zigbee thread matter network internet http mqtt tcp web server ota wireless transmit",
-        drivers=("radio", "wifi", "bluetooth", "ble", "zigbee", "espnow"),
+        drivers=("wifi", "bluetooth", "ble", "zigbee", "espnow"),
         missing="There is no stack, and nothing in here transmits. Take ESP-IDF or Arduino for those, as examples/csi_streamer and examples/rx_beacon_timer do. "
-        "c5-radio and sx1262-rx only receive.",
+        "radio and sx1262-rx only receive.",
     ),
     CapabilitySpec(
         id="usb-devices",
@@ -1814,7 +1867,7 @@ CHIP_PROFILES: dict[str, ChipProfile] = {
         quirks=(
             "A USB reset while flash is being read can stop the chip from starting anything from flash, with any firmware. To get it back: "
             "esptool --chip esp32c5 --port PORT --no-stub --after watchdog-reset read-mac. Images from here prevent it: they clear bit 1 of 0x60096174.",
-            "The radio only runs from RAM and only receives. Where it tunes is not where reception was shown: see c5-radio.",
+            "The radio only runs from RAM and only receives. Where it tunes is not where reception was shown: see radio and c5-radio.",
             "Pins, I2C, ADC and battery are only checked by its bring-up (baremetal/c5/periph.c). There are no drivers for them.",
         ),
         doc_ref="bench/README.md#when-an-esp32-c5-stops-starting-from-flash",
@@ -1823,9 +1876,10 @@ CHIP_PROFILES: dict[str, ChipProfile] = {
         name="ESP32-C6",
         cpu="RISC-V (RV32IMAC), one core here, 160 MHz",
         memory="RAM: 64 KiB for code, 128 KiB for data and stack. Flash image: code and constants 24 KiB together, 56 KiB with XIP_OFF=0xe000",
-        tested_on="Seeed XIAO ESP32-C6, only the starter and only from RAM",
+        tested_on="Seeed XIAO ESP32-C6, only from RAM: the starter and the receiver",
         quirks=(
-            "Only the starter has run on an ESP32-C6: one board, from RAM. Treat everything else as untested.",
+            "Only the starter and the receiver (radio) have run on an ESP32-C6: one board, from RAM. Treat everything else as untested, and every start from flash.",
+            "An interrupt needs its bit in the CPU's mie register as well as in the interrupt controller. The manual's list of steps leaves that out. irq_start() does both.",
             "Only starter, mcp_rpc, sdr_dsp_bench, rf_sense and rx_timing build for it. Its own functions are in baremetal/c6/ebm_c6.h.",
         ),
         doc_ref="docs/BENCH_RESULTS.md#evidence-by-chip-and-mode",
@@ -2781,7 +2835,7 @@ def compose(
     errors = unusable if strict else []
     result: dict[str, Any] = {"ok": not (errors or conflicts), "chip": chip, "drivers": [c.id for c in used], "includes": [], "extra_src": "", "extra_inc": ""}
     if result["ok"]:
-        files = list(dict.fromkeys(Path(p) for c in used for p in (c.header, *c.sources) if p))
+        files = list(dict.fromkeys(Path(p) for c in used for p in (c.header, *c.sources, *c.chip_sources.get(chip, ())) if p))
         outside = [p for p in files if p.parts[:2] != ("baremetal", "core")]  # the core is always there
         instead = {Path(c.replaces) for c in used if c.replaces}
         folders = sorted({p.parts[1] for p in outside if p.parts[0] == "baremetal"} | ({"drivers"} if outside else set()) | ({chip} & {"c5", "c6"}))
@@ -2895,14 +2949,16 @@ def _listed(c: CapabilitySpec, chips: list[str]) -> dict[str, Any]:
 
 def _capability_card(c: CapabilitySpec, chips: list[str], full: bool) -> dict[str, Any]:
     """What somebody needs to call a part. The full card also has the evidence, limits, measurements and examples."""
-    files = [Path(p) for p in (c.header, *c.sources) if p]
+    here = [chip for chip in chips if chip in c.chips]
+    files = [Path(p) for p in (c.header, *c.sources, *(c.chip_sources.get(here[0], ()) if len(here) == 1 else ())) if p]
     ready = c.status == "ready_to_call"
-    lacking = [set(c.lacks.get(chip, ())) for chip in chips if chip in c.chips]
+    lacking = [set(c.lacks.get(chip, ())) for chip in here]
     absent = set.intersection(*lacking) if lacking else set()  # on none of the chips that were asked for
     card = {
         **_listed(c, chips),
         "inc": " ".join(p.name for p in files if p.suffix == ".h") if ready else "",
-        "src": " ".join(_from_baremetal(p) for p in files if p.suffix in (".c", ".S") and (p.parts[1] != "core" or not ready)),
+        "src": " ".join(_from_baremetal(p) for p in files if p.suffix in (".c", ".S") and (p.parts[1] != "core" or not ready))
+        or (f"Not the same on each chip. Ask with {', '.join(f'chip:{chip}' for chip in here or c.chip_sources)}" if c.chip_sources else ""),
         "api": [s for s in (*c.signatures, *(c.more_signatures if full else ())) if s.partition("(")[0].split()[-1].lstrip("*") not in absent],
         "quirk": c.quirk,
         "measured": c.measured,

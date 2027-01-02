@@ -41,7 +41,7 @@ void listen(void)
 | | ESP32-S3 and ESP32-C6 | ESP32-C5 |
 |---|---|---|
 | **Stream** | 250 kS/s with 8 bits each for I and Q, or 500 kS/s with 4. It goes on for as long as the program comes back within 200 us | 250 kS/s with 8 bits, 480 kS/s with 4 or 1.92 MS/s with 1. Each call is a block of its own, as long as the memory. Between two calls, samples are missing |
-| **Burst** | 16, 8 or 5.33 MS/s with 4 bits each for I and Q, until the memory is full. A sample is one byte then, so 154 KiB hold 10 ms at 16 MS/s. On an ESP32-S3, the 8 MiB of an octal PSRAM hold 8,388,608 samples: 0.52 s at 16 MS/s or 1.57 s at 5.33. With 10 bits each for I and Q, a sample is four bytes. That goes up to 80 MS/s, above 16 with at most 16,384 samples | None |
+| **Burst** | 16, 8 or 5.33 MS/s with 4 bits each for I and Q, until the memory is full. A sample is one byte then, so 154 KiB hold 157,696 samples, which is 9.856 ms at 16 MS/s. On an ESP32-S3, the 8 MiB of an octal PSRAM hold 8,388,608 samples: 0.52 s at 16 MS/s or 1.57 s at 5.33. With 10 bits each for I and Q, a sample is four bytes. That goes up to 80 MS/s, above 16 with at most 16,384 samples | None |
 | **Time** | Each block says when its first sample was taken, to 1/16 us | The same, to 1/240 us |
 | **Missing samples** | Counted exactly. A block has none inside | The same |
 | **Takes** | 128 KiB of memory for the ring. During a stream, an ESP32-S3 needs 66% of its CPU at the tightest moment, and an ESP32-C6 nearly all of it | The whole CPU during a block. `service()` gets 20 to 100 cycles at a time |
@@ -68,7 +68,7 @@ It checks each recording and decodes what is meant for everybody: Wi-Fi beacons,
 
 ## What was measured
 
-Every run was only from RAM, and none of them changed the flash. [Images and numbers of each run](BENCH_RESULTS.md#one-receiver-for-three-chips-l3).
+Every run was only from RAM, and no test program wrote to the flash. On the ESP32-C6, one entry in it was new afterwards: the calibration that its own firmware saves when it starts. [Images and numbers of each run](BENCH_RESULTS.md#one-receiver-for-three-chips-l3).
 
 ### ESP32-S3
 

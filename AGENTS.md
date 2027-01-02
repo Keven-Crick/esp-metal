@@ -47,7 +47,7 @@ bash scripts/new_app.sh ../my-app --chip s3 --template starter --drivers adc,pwm
 * **Classic ESP32:** two busy cores wait for each other if their code shares a memory bank: use [EBM_SRAM0](baremetal/core/split_bank.h). GPIO26, GPIO33 and others ignore the pull-up of `gpio_hal.h`: use a resistor.
 * **A C5 that no longer starts from flash** has a [stuck bus](bench/README.md#when-an-esp32-c5-stops-starting-from-flash): `esptool --chip esp32c5 --port "$PORT" --no-stub --after watchdog-reset read-mac`
 * **A [Heltec V4.3](boards/heltec_wifi_lora_32_v4_3_s3r2.json) transmits by itself** near 868 MHz, licensed in the US, when its own firmware starts. Keep `APP=heltec_park` in its flash.
-* **Radios only receive, and tuning isn't receiving.** The [C5](docs/C5_RADIO.md) tunes from 2,096 to 2,826 and 4,730 to 6,364 MHz. Outside signals are confirmed only at 17 frequencies from 2,120 to 2,600.55 MHz, and at 5,220 and 5,745 MHz. The [SX1262](docs/RF_EVIDENCE.md) locks from 37 to 1,430 MHz and has received none yet.
+* **Radios only receive, and tuning isn't receiving.** [ebm_radio.h](docs/RADIO.md) gives raw I/Q on S3, C6 and C5, only from RAM. That page and [the C5's](docs/C5_RADIO.md) say where something came in. The [SX1262](docs/RF_EVIDENCE.md) locks from 37 to 1,430 MHz and has received nothing yet.
 * **Levels:** L2 is only built, L3 ran from RAM, L4 started from flash after two or more resets, L5 on two boards. Each belongs to [one exact file](docs/PROVENANCE.md). Yours starts at L2.
 
 ## MCP tools for a real board
@@ -62,4 +62,4 @@ For parts and wiring, also attach [Hardwire](https://github.com/Keven-Crick/hard
 
 ## If you change esp-metal itself
 
-`make check` and `(cd baremetal && bash tools/matrix_all.sh)` need no board. Keep each license line: code after ESP-IDF and all files that drive the C5's radio are Apache-2.0 only. `baremetal/c5/rf_rx.c` was worked out by analyzing Espressif's `libphy.a`: say so wherever you describe it.
+`make check` and `(cd baremetal && bash tools/matrix_all.sh)` need no board. Keep each license line: code after ESP-IDF and files with registers of a chip's radio are Apache-2.0 only. `baremetal/c5/rf_rx.c` comes from analyzing Espressif's `libphy.a`, and `baremetal/radio` has values from it: say so when you describe them.

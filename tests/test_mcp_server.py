@@ -342,6 +342,14 @@ def test_find_reusable_parts_for_real_questions() -> None:
     for fact in ("tunes 2096 to 2826 and 4730 to 6364 MHz", "confirmed at 17 frequencies from 2120 to 2600.55 MHz", "Apache-2.0", "libphy.a", "RAM images only"):
         assert fact in radio["quirk"], fact
 
+    # One receiver for three chips. Each needs other files, and a card never has those of another chip.
+    for chip in ("s3", "c6", "c5"):
+        (radio,) = _find(f"chip:{chip} driver:radio")["capabilities"]
+        assert (radio["id"], radio["inc"]) == ("radio", "ebm_radio.h") and re.findall(r"(\w\d)_radio_backend\.c", radio["src"]) == [chip], radio
+        for fact in ("RAM images only", "Tuning is not receiving", "Apache-2.0", "libphy.a"):
+            assert fact in radio["quirk"], fact
+    assert "chip:s3, chip:c6, chip:c5" in parts("driver:radio")["radio"]["src"]
+
     # What is missing is said to be missing, and nothing else is offered instead.
     got = parts("save high score to flash or deep sleep battery handheld")
     assert {i: c["status"] for i, c in got.items()} == dict.fromkeys(("flash-storage", "sleep", "battery-gauge"), "not_implemented")
@@ -349,6 +357,7 @@ def test_find_reusable_parts_for_real_questions() -> None:
     for query, first in (
         ("usb 63 bytes", "capture-stream"), ("read adc knob", "adc"), ("move a servo", "pwm"), ("drive qspi display", "spi-display"), ("st7789", "spi-display"),
         ("connect to wifi and publish mqtt", "wireless-stacks"), ("undefined reference to memcpy", "c-library"), ("send CAN frames", "can-bus"),
+        ("sdr receiver esp32-c6 raw iq", "radio"), ("capture iq samples into psram at 16 MS/s esp32-s3", "radio"), ("lora receiver", "sx1262-rx"),
         ("driver:simd fir", "pie-dsp"), ("driver:capture_stream", "capture-stream"), ("app:split_bank", "dual-core"), ("driver:gpio chip:s3", "gpio"),
     ):
         assert next(iter(parts(query))) == first, (query, list(parts(query)))
@@ -380,7 +389,7 @@ def test_a_card_only_names_what_the_chip_has() -> None:
         names = {m[1] for s in (*c.signatures, *c.more_signatures) if (m := re.search(r"(\w+)\(", s))}
         has = {}
         for chip in c.chips if c.header and names else ():
-            argv = ["cc", "-E", "-dD", *folders, "-DEBM_HOST", f"-D{flags[chip]}", "-DCPU_MHZ=240", "-DXTAL_MHZ=40", "-DHF=0", str(ROOT / c.header)]
+            argv = ["cc", "-E", "-dD", *folders, f"-I{ROOT / 'baremetal' / chip}", "-DEBM_HOST", f"-D{flags[chip]}", "-DCPU_MHZ=240", "-DXTAL_MHZ=40", "-DHF=0", str(ROOT / c.header)]
             text = subprocess.run(argv, capture_output=True, text=True, check=True).stdout
             has[chip] = {name for name in names if re.search(rf"\b{name}\s*\(", text)}
         for chip in has:
@@ -409,14 +418,14 @@ def test_several_drivers_in_one_program() -> None:
     assert answer["compose"] == {**lines, "complete": True, "resolved": ["adc", "pwm"], "unresolved": []}
     assert compose("esp32s3", "adc, pwm,ADC") == {**lines, "drivers": ["adc", "pwm"], "conflicts": [], "warnings": [], "errors": []}
     answer = _find("chip:c5 driver:adc driver:radio")
-    assert [c["id"] for c in answer["capabilities"]] == ["c5-radio"] and "adc is not for c5" in str(answer["compose"]["warnings"])
+    assert [c["id"] for c in answer["capabilities"]] == ["radio"] and "adc is not for c5" in str(answer["compose"]["warnings"])
 
     # find() also helps with a part of what somebody wants. Then it names what is missing, so that nobody takes "ok" for all of it. Words beside
     # a name change nothing about that.
     for query, resolved, unresolved in (
         ("chip:s3 driver:adc driver:pwmm", ["adc"], ["pwmm"]),  # a typo
         ("chip:s3 driver:adc driver:twai", ["adc"], ["twai"]),  # only a demo
-        ("chip:c5 driver:adc driver:radio", ["c5-radio"], ["adc"]),  # not on this chip
+        ("chip:c5 driver:adc driver:radio", ["radio"], ["adc"]),  # not on this chip
         ("chip:s3 driver:adc driver:psram", ["opi-psram", "adc"], ["psram"]),  # can mean two parts
         ("chip:s3 driver:pwmm", ["pwm"], ["pwmm"]),
         ("chip:s3 driver:rmt driver:pcnt", [], ["rmt", "pcnt"]),

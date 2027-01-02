@@ -59,6 +59,7 @@ To avoid `tools/list` token bloat and preserve warm LLM prompt-prefix caching, t
 | `find("continuous sensor data esp32 s3 filtering send to computer")` | The parts for the job, such as the ADC, the FIR filter and the lossless capture over USB, and what a project needs to use them together |
 | `find("chip:s3 driver:adc driver:pwm")`, or shorter `find("chip:s3 driver:adc pwm")` | Exactly these parts, with one set of lines for the `Makefile` |
 | `find("driver:i2c")`, `find("driver:capture-stream")` | The parts with that name, tag or header |
+| `find("chip:c6 driver:radio")` | The receiver inside the chip, with the files that it needs there. They are not the same on the S3, C6 and C5 |
 | `find("chip:c5 quirks")` | The chip: flash offset, memory, how many images have run on it, its traps, those of its boards in [boards/](../boards/), and the parts that it doesn't have |
 | `find("chip:c5")` | The same, and a list of the parts that it has |
 | `find("save high score deep sleep")` | What is missing in this project, and what to do instead |
@@ -66,7 +67,7 @@ To avoid `tools/list` token bloat and preserve warm LLM prompt-prefix caching, t
 
 Answers are short, because an agent pays for every character: about 1,300 for one part, and rarely more than 3,500 for several. What a card in `capabilities` says:
 
-* **`inc`, `src` and `api`:** the headers to include, the files to link as the `Makefile` in `baremetal/` sees them, and the functions that most programs need, as they are in the header.
+* **`inc`, `src` and `api`:** the headers to include, the files to link as the `Makefile` in `baremetal/` sees them, and the functions that most programs need, as they are in the header. If the files are not the same on each chip, `src` says so until you name yours.
 * **`quirk`:** what you have to know to call them: units, limits, traps.
 * **`measured`:** the main numbers, such as samples per second or CPU time.
 * **`self_contained`:** the card is enough to call the part. There is no need to open a `.c` file.
