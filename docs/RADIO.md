@@ -119,7 +119,7 @@ One XIAO ESP32-C5, chip revision 1.0, with the antenna that came with it.
 * Whether these images really send nothing, with a receiver that is known to hear the board. What [a second board beside it](#how-the-transmitter-is-kept-off) found can't show that.
 * The sensitivity. That needs a calibrated source and a cable.
 * More than one board with an ESP32-C6 or an ESP32-C5.
-* A stream that lasts longer than 6 s.
+* A stream through the unified `ebm_radio` API that lasts longer than 6 s (the separate ESP32-C5 live-receiver program `APP=live_sdr` recorded up to 59 s without a gap: see [C5_RADIO.md](C5_RADIO.md#on-the-board)).
 
 ## How it works
 
