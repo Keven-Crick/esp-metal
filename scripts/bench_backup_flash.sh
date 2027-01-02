@@ -20,8 +20,8 @@ exec 9>"$private/ebm-$mac.lock"
 python3 -c 'import fcntl, sys
 try: fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
 except BlockingIOError: sys.exit("This script is already running for this board")'
-# esptool leaves the port at "min 0". Chrome on Linux takes that for a lost device.
-trap 'stty -F "$port" min 1 2>/dev/null || :' EXIT
+# esptool leaves the port at "min 0". Chrome on Linux takes that for a lost device. macOS forgets it as soon as the port is closed.
+[[ $OSTYPE != linux* ]] || trap 'stty -F "$port" min 1 2>/dev/null || :' EXIT
 esp=(python3 -m esptool --port "$port" --chip "$chip" --after no-reset)
 identity() {
   local info
