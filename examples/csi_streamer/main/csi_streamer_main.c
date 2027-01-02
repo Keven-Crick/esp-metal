@@ -136,6 +136,19 @@ static place_t survey(void)
     return best;
 }
 
+/* AP 1, AP 2 and so on, in the order in which it follows them. Public maps say where each access point stands, so its address stays on
+ * the board. One that comes back after PLACES others gets a new number. */
+static unsigned number_of(const uint8_t *mac)
+{
+    static struct { uint8_t mac[6]; unsigned number; } known[PLACES];
+    static unsigned last;
+    for (size_t i = 0; i < PLACES; ++i)
+        if (known[i].number && !memcmp(known[i].mac, mac, sizeof known[i].mac)) return known[i].number;
+    const size_t oldest = last % PLACES;
+    memcpy(known[oldest].mac, mac, sizeof known[oldest].mac);
+    return known[oldest].number = ++last;
+}
+
 /* Until the sender goes silent. */
 static void follow(const sender_t *from)
 {
@@ -170,10 +183,11 @@ void app_main(void)
             vTaskDelay(pdMS_TO_TICKS(1000));
             continue;
         }
-        printf("Following the access point that ends in %02x:%02x on channel %u, %u packets per second\n", place.from.mac[4],
-               place.from.mac[5], (unsigned)place.channel, (unsigned)(place.packets * 1000u / DWELL_MS));
+        const unsigned number = number_of(place.from.mac);
+        printf("Following AP %u on channel %u, %u packets per second\n", number, (unsigned)place.channel,
+               (unsigned)(place.packets * 1000u / DWELL_MS));
         ESP_ERROR_CHECK(esp_wifi_set_channel(place.channel, WIFI_SECOND_CHAN_NONE));
         follow(&place.from);
-        puts("The access point went silent");
+        printf("AP %u went silent\n", number);
     }
 }

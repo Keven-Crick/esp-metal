@@ -31,6 +31,7 @@
 #define SURVEY_DWELL_MS  300u   /* ~3 beacons per AP at 100 TU (102.4 ms) */
 #define SILENT_RESCAN_MS 10000u /* re-survey if channel goes quiet for 10 s */
 #define QUEUE_DEPTH      64u
+#define KNOWN_APS        32u    /* the last ones, which keep their number */
 
 static const uint8_t s_channels[] = {
     1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13,
@@ -154,9 +155,34 @@ static ebm_ap_timing_t *find_or_alloc_ap(const uint8_t bssid[6])
     return slot;
 }
 
-static void track_channel(uint8_t ch)
+/* 1, 2 and so on, in the order in which they turn up. Public maps say where each access point stands, so its address stays
+ * on the board. One that comes back after KNOWN_APS others gets a new number. */
+static unsigned ap_number(const uint8_t bssid[6])
+{
+    static struct { uint8_t bssid[6]; unsigned number; } known[KNOWN_APS];
+    static unsigned last;
+    for (size_t i = 0u; i < KNOWN_APS; ++i) {
+        if (known[i].number && memcmp(known[i].bssid, bssid, 6u) == 0) return known[i].number;
+    }
+    const size_t oldest = last % KNOWN_APS;
+    memcpy(known[oldest].bssid, bssid, 6u);
+    known[oldest].number = ++last;
+    return last;
+}
+
+/* The line of the shared engine, with ap=1 where it has the address. */
+static void print_line(const ebm_ap_timing_t *ap)
 {
     static char line[EBM_TIMING_LINE_MAX];
+    (void)ebm_timing_format_line(ap, CONFIG_IDF_TARGET, line);
+    const char *at = strstr(line, " bssid="), *rest = at ? strchr(at + 1, ' ') : NULL;
+    if (!rest) return;
+    printf("%.*s ap=%u%s", (int)(at - line), line, ap_number(ap->bssid), rest);
+    fflush(stdout);
+}
+
+static void track_channel(uint8_t ch)
+{
     ebm_beacon_obs_t obs;
 
     s_ap_count = 0u;
@@ -171,9 +197,7 @@ static void track_channel(uint8_t ch)
         ebm_ap_timing_t *ap = find_or_alloc_ap(obs.hdr.bssid);
         if (!ap) continue;
         if (!ebm_ap_timing_push(ap, &obs)) continue;
-        (void)ebm_timing_format_line(ap, CONFIG_IDF_TARGET, line);
-        fputs(line, stdout);
-        fflush(stdout);
+        print_line(ap);
     }
 }
 

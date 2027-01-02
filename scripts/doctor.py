@@ -4,7 +4,7 @@
 
 It only looks: it opens no serial port and changes nothing. With --install-toolchain it downloads Espressif's compiler,
 compares its SHA-256 with the one in this file and only then unpacks it, into ~/.esp-metal/toolchains/ and nowhere else.
-For Linux on x86-64 and Arm, and for Macs with Apple silicon. Needs nothing but Python."""
+For Linux on x86-64 and Arm, and for Macs with Apple silicon or Intel. Needs nothing but Python."""
 import argparse
 import hashlib
 import http.client
@@ -37,7 +37,16 @@ ARCHIVES = {
     ('Darwin', 'arm64'): ('aarch64-apple-darwin', {
         'xtensa-esp-elf': '10b846c45e9657fb070df3b11f4d993cfad1200eff47a7ff9e57880b5e5941bd',
         'riscv32-esp-elf': 'ee82062bc37e3df2244762ebaaef36d0dd5c3e867b121620c9bf155c073d9e42'}),
+    ('Darwin', 'x86_64'): ('x86_64-apple-darwin', {
+        'xtensa-esp-elf': 'a1d19761e7ec844f9c5f9d981bb1639a9560ff7b913affe7f650dd5a7e025c65',
+        'riscv32-esp-elf': '22bc1abc6596be3ac3cedb470ebf9fc455fc96a84b93743c811cfb1f36d68cc5'}),
 }
+# On any other system, nothing that this script says would help.
+ELSEWHERE = ('esp-metal is built on Linux or macOS, and this is {}. On Windows, use WSL2, and give it the board with usbipd-win:\n'
+             '  https://learn.microsoft.com/windows/wsl/connect-usb\n'
+             'Without WSL2, Chrome can connect a board to the browser tools:\n'
+             '  https://keven-crick.github.io/esp-metal/\n'
+             'Nobody has tried either of them on Windows yet.')
 # What the build calls for each chip
 COMPILERS = {
     'xtensa-esp-elf': {'s3': 'xtensa-esp32s3-elf-gcc', 'esp32': 'xtensa-esp32-elf-gcc'},
@@ -239,6 +248,10 @@ def main():
     parser.add_argument('--print-plan', action='store_true', help='only say what --install-toolchain would do. No download, no change')
     options = parser.parse_args()
     chips = [options.chip] if options.chip else CHIPS
+    if computer()[0] not in ('Linux', 'Darwin'):
+        error = ELSEWHERE.format(computer()[0])
+        print(json.dumps({'ok': False, 'error': error})) if options.json else print(error, file=sys.stderr)
+        return 1
     if not (options.install_toolchain or options.print_plan):
         report = look(chips)
         print(json.dumps(report)) if options.json else show(report)

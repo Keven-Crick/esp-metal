@@ -234,7 +234,7 @@ def export_vcd_text(
 
     lines = [
         f"$date {_utc_now()} $end",
-        "$version esp-metal-mcp 0.3.0 $end",
+        "$version esp-metal-mcp 0.3.1 $end",
         "$timescale 1 ns $end",
         f"$scope module {module_name} $end",
         "$var wire 1 ! dig $end",

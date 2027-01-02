@@ -29,7 +29,7 @@ It listens for 0.3 s on every channel and then follows the access point that sen
 
 It starts neither a station nor an access point, so it connects to nothing, sends no packets and needs no password. When the radio starts, Espressif's library calibrates it. Nobody has measured whether that can be received outside the board.
 
-It looks at the headers of packets and at nothing inside them. Of the access point's address it prints only the last two bytes.
+It looks at the headers of packets and at nothing inside them. It prints no addresses, because public maps say where access points stand, and a log would give away where you are. It calls them `AP 1`, `AP 2` and so on, in the order in which it followed them.
 
 ## If it finds no access point
 

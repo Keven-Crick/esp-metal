@@ -181,6 +181,8 @@ Open recorded bursts of eight channels at 40 MHz. The page measures every pulse,
 
 ## What it runs on
 
+### ESP32 chips
+
 | Chip | Tested on | Images that ran on a board |
 |---|---|---:|
 | **ESP32-S3** | Seeed XIAO ESP32-S3, Heltec WiFi LoRa 32 V4.3 | 37 of 39 |
@@ -192,9 +194,22 @@ Open recorded bursts of eight channels at 40 MHz. The page measures every pulse,
 
 That makes 104 images from 28 programs. Building them twice gives the same bytes. [PROVENANCE.md](docs/PROVENANCE.md) lists each one by its SHA-256 and says whether exactly that file has run. The two S3 images that have not are for an AMOLED board. They ran in the build before.
 
+**Not supported:** the ESP32-S2, C2, C61 and H2. For the H2, only the [C99 libraries](docs/LIBRARY_API.md) build. There is no stack for Wi-Fi, Bluetooth or TCP/IP on any chip, and boards with secure boot or flash encryption are not supported either.
+
+### Your computer
+
+| Computer | Build, and ask `find()` | Use a board over USB | Connect it to the browser tools |
+|---|---|---|---|
+| **Linux on x86-64** | Yes | **Yes:** load, back up, flash and measure | Yes, with Chrome |
+| **Linux on 64-bit Arm** | Yes ¹ | Not tried yet | Not tried yet |
+| **macOS on Apple silicon** | Yes ¹ | `board_status()` finds it. Nobody has loaded one yet | Not tried yet |
+| **macOS on Intel** | Not tried yet. [doctor.py](scripts/doctor.py) can get the compiler | Not tried yet | Not tried yet |
+| **Windows** | Not tried yet. `find()` needs only Python. To build, use WSL2 | Not tried yet. In WSL2, with [usbipd-win](https://learn.microsoft.com/windows/wsl/connect-usb) | Not tried yet. With Chrome or Edge |
+
+¹ All 104 images come out bit for bit as on x86-64. The Mac was a MacBook Air with macOS 26.6, with its own `make` and shell.
+
 ## Good to know before you start
 
-* **Computers:** we use Linux, and Chrome for the browser tools. Nobody has connected a board from Windows or macOS, or with Edge, yet.
 * **One bench:** most results come from a single board of each kind. Nobody else has repeated them yet.
 * **Power cuts:** programs started from flash after hard resets. The current images have not been through a real power cut yet.
 * **Oscilloscope:** 0 to 3.3 V only, or the chip can break. It shows raw ADC values, no volts. So far it has only measured the chip's own test signal, none from outside.
@@ -213,7 +228,7 @@ That makes 104 images from 28 programs. Building them twice gives the same bytes
 <details>
 <summary>Run the tests, or bring a board port</summary>
 
-None of these needs a board. The first runs the checks on the PC, with CMake, a C and a C++ compiler and Python 3. The second builds all 104 images twice and compares them:
+These need Linux, but no board. The first runs the checks on the PC, with CMake, a C and a C++ compiler and Python 3. The second builds all 104 images twice and compares them:
 
 ```bash
 make check

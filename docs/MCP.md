@@ -18,7 +18,7 @@ Add the server to Claude Desktop (`claude_desktop_config.json`), Cursor (`.curso
 }
 ```
 
-Pass `"--port", "/dev/serial/by-id/..."` in `args` only if you want a fixed default board; otherwise omit `--port` and select boards dynamically by `/dev/serial/by-id/...` or `/dev/serial/by-path/...` after calling `board_status()`.
+Pass `"--port", "/dev/serial/by-id/..."` in `args` only if you want a fixed default board; otherwise omit `--port` and select boards dynamically by `/dev/serial/by-id/...` or `/dev/serial/by-path/...` (on macOS `/dev/cu.*`) after calling `board_status()`.
 
 - **Claude Code CLI:** `claude mcp add esp-metal -- python3 -B /path/to/esp-metal/host/mcp_server.py`
 - **Codex CLI (`~/.codex/config.toml`):** `[mcp_servers.esp-metal]` with `command = "python3"` and `args = ["-B", "/path/to/esp-metal/host/mcp_server.py"]`
@@ -34,19 +34,43 @@ In other clients, `command` is `uvx`, and the rest goes into `args`. This has al
 
 Either way, building needs GNU Make and Espressif's compiler on the `PATH`. Loading needs esptool 5 in the Python that runs the server: `--with` adds it here, and in a checkout you install it yourself. [doctor.py](../scripts/doctor.py) says what is missing.
 
+## Supported Computers and ESP32 Chips
+
+| Computer | `find()` | `board_status()` | `firmware_build` | Tools that open a board |
+|---|---|---|---|---|
+| **Linux on x86-64** | Tested | Tested | Tested | **Tested on real boards** |
+| **Linux on 64-bit Arm** | Tested | Not tried with a board yet | Tested ¹ | Not tried yet |
+| **macOS on Apple silicon** | Tested | Tested ² | Tested ¹ | Not tried yet |
+| **macOS on Intel** | Not tried yet | Not tried yet | Not tried yet. [doctor.py](../scripts/doctor.py) can get the compiler | Not tried yet |
+| **Windows** | Not tried yet. Needs only Python | Sees no ports, and says so | Not tried yet. Only in WSL2 | Not tried yet. Only in WSL2, with [usbipd-win](https://learn.microsoft.com/windows/wsl/connect-usb) |
+
+¹ All 104 images come out bit for bit as on x86-64.
+
+² On a MacBook Air with macOS 26.6, it found a board without opening its port. macOS doesn't tell who has a port, so `lock_state` is `"unknown"` there, and the USB IDs are missing. If another program has locked the port, the tool that opens it returns `device_busy`.
+
+| Chip | `firmware_build` | Has run on a board | `esp_*` tools |
+|---|---|---|---|
+| **ESP32-S3, ESP32-C3, ESP32** | Yes | Yes | Yes |
+| **ESP32-C5** | Yes | Yes. The programs that receive run only from RAM | No |
+| **ESP32-C6** | Yes | Only from RAM: 1 of the 10 listed images, and two [radio programs](RADIO.md#on-a-board) | Built, but never run |
+| **ESP32-P4** | Yes | No | Built, but never run |
+| **ESP32-S2, C2, C61, H2** | No | No | No |
+
+There is no stack for Wi-Fi, Bluetooth or TCP/IP. Boards with secure boot or flash encryption are not supported.
+
 ## Static 3-Tool `tools/list` (`find` + `run` + `board_status`)
 
 To avoid `tools/list` token bloat and preserve warm LLM prompt-prefix caching, the server exposes **only 3 static top-level tools** (`~1.6 KB` raw JSON, `~400` tokens) and **never mutates `tools/list` mid-session**:
 
 | Tool | Purpose |
 |---|---|
-| `board_status(port?)` | Read-only serial inventory (`/dev/serial/by-id`, `/dev/serial/by-path`, sysfs VID/PID/serial, `/proc/locks` lock state). Never opens or resets any port. |
+| `board_status(port?)` | Read-only serial inventory (`/dev/serial/by-id`, `/dev/serial/by-path`, sysfs VID/PID/serial, `/proc/locks` lock state; on macOS the USB serial ports in `/dev/cu.*`). Never opens or resets any port. |
 | `find(query, category?, detail?)` | Instant BM25 + typed-prefix search (`verb:`, `chip:`, `app:`, `driver:`, `guide:`) returning tool descriptions, flat schemas, workflow guides, and [reusable C parts with their quirks](#before-you-write-code-reusable-c-parts-chip-quirks-and-gaps) in 1 round-trip. |
 | `run(name, arguments)` | Executes any gated tool by exact name with strict server-side validation (`additionalProperties: false`, zero fuzzy coercion, reserved `id`/`op` rejection) and `<=24 KiB` bounded output. |
 
 ### Typical 3-Step Session
 
-1. `board_status()` -> locate stable `/dev/serial/by-id/...` port and confirm `lock_state: "free"`.
+1. `board_status()` -> locate stable `/dev/serial/by-id/...` port and confirm `lock_state: "free"` (on macOS `/dev/cu.*` and `"unknown"`).
 2. `find(query="chip:s3 verb:capture")` -> inspect `esp_scope` + `capture_*` flat schemas and the `scope-capture` guide in one call.
 3. `run(name="esp_scope", arguments={"port": "/dev/serial/by-id/...", "ch": 0, "rate_hz": 50000, "n": 256})` -> returns a compact `capture_id` handle and summary stats (never dumps raw waveform arrays inline).
 
@@ -157,7 +181,7 @@ Discoverable via `find("guide:all")` or `find("guide:<topic>")`:
 This server is designed to run alongside sibling hardware MCP servers such as [Hardwire](https://github.com/Keven-Crick/hardwire) on the same workstation with zero coupling and zero port collisions:
 
 1. **Lazy init:** `initialize` and `tools/list` never open serial ports or touch locks (`<100 ms`).
-2. **Read-only discovery:** `board_status()` inspects `/dev/serial/by-id`, `/dev/serial/by-path`, sysfs, and `/proc/locks` without opening any tty or toggling DTR/RTS.
+2. **Read-only discovery:** `board_status()` inspects `/dev/serial/by-id`, `/dev/serial/by-path`, sysfs, and `/proc/locks`, or the names in `/dev/cu.*` on macOS, without opening any tty or toggling DTR/RTS.
 3. **OS-level exclusivity:** On Linux and macOS, the server locks every port right after opening it, with `fcntl.flock(fd, LOCK_EX | LOCK_NB)` and then `ioctl(fd, TIOCEXCL)`, before it changes any setting. If another program has the port locked, the call fails at once with `code: "device_busy"` and, on Linux, the holder. On Linux, that also happens if another program already has the port open without a lock, as far as the server's user can see that program.
    - **RPC tools** keep the port open and locked until the server ends or a firmware tool needs the port.
    - **`firmware_load_ram`, `firmware_backup_flash` and `firmware_flash`** lock the port once for the whole call: before the chip's MAC is read, through every `esptool` run and the time between them, until `VMIN=1` is set at the end, also after an error or a timeout. `esptool` does not open the port itself. `bench/one_port_esptool.py --fd N` gives it copies of the server's locked descriptor.

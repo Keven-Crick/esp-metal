@@ -19,6 +19,7 @@ import tarfile
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECTS = [('starter', chip) for chip in ('s3', 'c3', 'esp32', 'c5', 'c6')]
@@ -196,6 +197,12 @@ def check_doctor(tmp):
     spec = importlib.util.spec_from_file_location('doctor', script)
     doctor = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(doctor)
+    for more in ([], ['--install-toolchain']):  # on Windows, it gives no commands for Linux, and downloads nothing
+        with mock.patch('platform.system', return_value='Windows'), mock.patch('sys.argv', ['doctor.py', '--json', *more]), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            assert doctor.main() == 1
+        told = json.loads(out.getvalue())
+        assert told.keys() == {'ok', 'error'} and not told['ok'] and 'WSL2' in told['error'], told
     compiler = tmp / 'xtensa-esp-elf' / 'bin' / 'xtensa-esp-elf-gcc'
     compiler.parent.mkdir(parents=True)
     compiler.write_text(f'#!/bin/sh\necho "xtensa-esp-elf-gcc (crosstool-NG esp-{doctor.VERSION}) 14.4.0"\n')

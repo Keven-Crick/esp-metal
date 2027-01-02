@@ -1150,6 +1150,34 @@ def test_flock_and_tiocexcl_contention_and_board_status() -> None:
         os.close(master)
 
 
+def test_board_status_on_macos_and_windows() -> None:
+    """On a Mac, it lists the USB serial ports and nothing else in /dev, opens none, and calls none free, because it cannot know that.
+    On Windows, it does not pretend that no board is connected."""
+    opened: list[str] = []
+    sys.addaudithook(lambda event, args: opened.append(str(args[0])) if event == "open" else None)
+    usb = ["cu.SLAB_USBtoUART", "cu.usbmodem101", "cu.usbserial-0001", "cu.wchusbserial110"]
+    with tempfile.TemporaryDirectory() as dev, mock.patch.object(mcp_server, "_PROC_LOCKS", Path(dev) / "no-proc"):
+        for name in (*usb, "cu.Bluetooth-Incoming-Port", "cu.debug-console", "cu.wlan-debug", "tty.usbmodem101"):
+            (Path(dev) / name).touch()
+        opened.clear()
+        srv = mcp_server.EspMcpServer(dev_root=Path(dev))
+
+        def board_status(**arguments) -> dict:
+            r = srv.handle({"jsonrpc": "2.0", "id": 53, "method": "tools/call", "params": {"name": "board_status", "arguments": arguments}})
+            return r["result"]["structuredContent"]
+
+        st, one = board_status(), board_status(port=f"{dev}/cu.usbmodem101")
+        assert [p["port"] for p in st["ports"]] == [f"{dev}/{name}" for name in usb] and st["count"] == 4, st
+        assert {p["lock_state"] for p in (*st["ports"], one["port_info"])} == {"unknown"}, (st, one)
+        assert "lock_state is unknown" in st["note"] and one["note"] == st["note"], (st, one)
+        assert not [path for path in opened if path.startswith(dev)], opened
+        with mock.patch.object(sys, "platform", "win32"):
+            assert "WSL2" in board_status()["note"]
+
+    for port, accepted in (("/dev/cu.usbmodem101", True), ("/dev/tty.usbmodem101", False), ("/dev/cu.", False), ("/dev/cu.x/../ttyUSB0", False)):
+        assert (mcp_server._validate_port_path(port) is None) == accepted, port
+
+
 # Stand-ins for pyserial and esptool, which need not be installed here. This esptool opens and locks its port as the real one
 # does, leaves VMIN=0, and closes and opens the port again, as the real one does when it loses the connection.
 FAKE_MODULES = {
@@ -1514,6 +1542,7 @@ def main() -> None:
     test_capture_store_vcd_lru_and_spill()
     test_firmware_catalog_build_and_flash_safety_gates()
     test_flock_and_tiocexcl_contention_and_board_status()
+    test_board_status_on_macos_and_windows()
     test_port_stays_locked_for_a_whole_firmware_call()
     test_stdio_subprocess_stdout_purity()
     test_first_call_after_opening()

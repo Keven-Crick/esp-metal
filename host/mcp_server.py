@@ -69,10 +69,12 @@ from mcp_catalog import (  # noqa: E402
 )
 
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "esp-metal-mcp", "version": "0.3.0"}
+SERVER_INFO = {"name": "esp-metal-mcp", "version": "0.3.1"}
 
 _STABLE_PORT_RE = re.compile(r"^/dev/serial/by-(id|path)/[^/]+$")
 _MACOS_PORT_RE = re.compile(r"^/dev/cu\.[^/]+$")
+# The names of USB serial ports on macOS, as in scripts/doctor.py. Bluetooth and the debug console are /dev/cu.* as well.
+_MACOS_USB_PORTS = ("cu.usb*", "cu.wchusb*", "cu.SLAB*")
 _PTY_PORT_RE = re.compile(r"^/dev/pts/[0-9]+$")
 _BARE_TTY_RE = re.compile(r"^/dev/tty(ACM|USB)[0-9]+$")
 _SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
@@ -89,6 +91,8 @@ _KNOWN_USB_HINTS = {
     ("1a86", "55d4"): "WCH CH9102 UART Bridge",
     ("0403", "6001"): "FTDI FT232 UART Bridge",
 }
+
+_PROC_LOCKS = Path("/proc/locks")  # only on Linux. Without it, nothing says who has a port
 
 _ACTIVE_TRANSPORTS: set[PosixSerialTransport] = set()
 _CLEANUP_REGISTERED = False
@@ -147,8 +151,7 @@ def _proc_comm(pid: int) -> str | None:
 
 def _inspect_proc_locks(realpath: str) -> list[dict[str, Any]]:
     """Read-only check of Linux /proc/locks for flock/POSIX locks matching realpath's dev:inode."""
-    locks_path = Path("/proc/locks")
-    if not locks_path.is_file():
+    if not _PROC_LOCKS.is_file():
         return []
     try:
         st = os.stat(realpath)
@@ -157,7 +160,7 @@ def _inspect_proc_locks(realpath: str) -> list[dict[str, Any]]:
     want = (os.major(st.st_dev), os.minor(st.st_dev), st.st_ino)
     holders: list[dict[str, Any]] = []
     try:
-        text = locks_path.read_text(encoding="utf-8", errors="replace")
+        text = _PROC_LOCKS.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return []
     for line in text.splitlines():
@@ -401,8 +404,8 @@ def _validate_port_path(port: str, *, allow_pty: bool = False) -> str | None:
             "bind strictly by /dev/serial/by-id/... or /dev/serial/by-path/... (call board_status())."
         )
     return (
-        f"port {port!r} is not a stable /dev/serial/by-id/... or /dev/serial/by-path/... path; "
-        "call board_status() to inspect available stable device links."
+        f"port {port!r} is none of /dev/serial/by-id/..., /dev/serial/by-path/... and, on macOS, /dev/cu.*; "
+        "call board_status() to see the ports that are there."
     )
 
 
@@ -706,7 +709,7 @@ class EspMcpServer:
         timeout_s: float = 3.0,
         capture_store: CaptureStore | None = None,
         repo_root: Path | None = None,
-        serial_root: Path | None = None,
+        dev_root: Path | None = None,
         output_limit_bytes: int = DEFAULT_OUTPUT_LIMIT_BYTES,
         transport_factory: Callable[[str, int, float], Any] | None = None,
         subprocess_runner: Callable[..., subprocess.CompletedProcess] | None = None,
@@ -717,7 +720,7 @@ class EspMcpServer:
         self.timeout_s = timeout_s
         self.capture_store = capture_store if capture_store is not None else CaptureStore()
         self.repo_root = Path(repo_root) if repo_root is not None else _REPO_ROOT
-        self.serial_root = Path(serial_root) if serial_root is not None else Path("/dev/serial")
+        self.dev_root = Path(dev_root) if dev_root is not None else Path("/dev")
         self.output_limit_bytes = int(output_limit_bytes)
         self._transport_factory = transport_factory or (
             lambda port, b, t: PosixSerialTransport(port, baud=b, timeout_s=t)
@@ -765,7 +768,7 @@ class EspMcpServer:
                     "code": "invalid_arguments",
                     "field": "port",
                     "message": "no serial port specified and server was started without --port",
-                    "hint": "Call board_status() and pass a stable /dev/serial/by-id/... or /dev/serial/by-path/... port.",
+                    "hint": "Call board_status() and pass the port that it gives for your board.",
                 }
             port = self.default_port
 
@@ -776,7 +779,7 @@ class EspMcpServer:
                 "code": "safety_gate",
                 "precondition": bad,
                 "port": port,
-                "hint": "Call board_status() to obtain a stable /dev/serial/by-id or /dev/serial/by-path link.",
+                "hint": "Call board_status() and pass the port that it gives for your board.",
             }
 
         rp = os.path.realpath(port)
@@ -852,7 +855,7 @@ class EspMcpServer:
         elif other_openers:
             lock_state, holder = "open_by_other", other_openers[0]
         elif exists:
-            lock_state, holder = "free", None
+            lock_state, holder = ("free" if _PROC_LOCKS.is_file() else "unknown"), None
         else:
             lock_state, holder = "missing", None
 
@@ -879,9 +882,11 @@ class EspMcpServer:
         if err:
             return err
 
-        by_id_dir = self.serial_root / "by-id"
-        by_path_dir = self.serial_root / "by-path"
-        grouped: dict[str, dict[str, list[str]]] = {}
+        by_id_dir = self.dev_root / "serial" / "by-id"
+        by_path_dir = self.dev_root / "serial" / "by-path"
+        grouped: dict[str, dict[str, list[str]]] = {
+            str(port): {"by_id": [], "by_path": []} for pattern in _MACOS_USB_PORTS for port in self.dev_root.glob(pattern)
+        }
 
         for kind, folder in (("by_id", by_id_dir), ("by_path", by_path_dir)):
             if folder.is_dir():
@@ -894,6 +899,20 @@ class EspMcpServer:
                     rp = os.path.realpath(full)
                     slot = grouped.setdefault(rp, {"by_id": [], "by_path": []})
                     slot[kind].append(full)
+
+        if _PROC_LOCKS.is_file():
+            note = "Read-only sysfs + /proc/locks inventory; zero serial ports opened or reset."
+        elif sys.platform == "win32":
+            note = (
+                "This server sees no serial ports on Windows, even if a board is connected. Run it in WSL2 and attach the board with "
+                "usbipd-win: https://learn.microsoft.com/windows/wsl/connect-usb"
+            )
+        else:
+            note = (
+                "Read-only list of the USB serial ports in /dev/cu.*; zero serial ports opened or reset. macOS has no sysfs and no "
+                "/proc/locks, so there are no USB IDs here and lock_state is unknown. If another program has locked a port, the tool "
+                "that opens it returns device_busy."
+            )
 
         req_port = arguments.get("port")
         if req_port is not None:
@@ -908,6 +927,7 @@ class EspMcpServer:
                 "read_only": True,
                 "default_port": self.default_port,
                 "port_info": info,
+                "note": note,
             }
 
         ports = [
@@ -921,7 +941,7 @@ class EspMcpServer:
             "open_by_server": sorted(self._transports.keys()),
             "count": len(ports),
             "ports": ports,
-            "note": "Read-only sysfs + /proc/locks inventory; zero serial ports opened or reset.",
+            "note": note,
         }
 
     # ---------------- Top-Level Tool: find ----------------
@@ -1605,7 +1625,7 @@ class EspMcpServer:
                     "code": "safety_gate",
                     "tool": tool_name,
                     "precondition": bad_port,
-                    "hint": "Call board_status() and pass a /dev/serial/by-id or /dev/serial/by-path path.",
+                    "hint": "Call board_status() and pass the port that it gives for your board.",
                 }
             if not bin_path.is_file():
                 return {
@@ -1705,7 +1725,7 @@ class EspMcpServer:
                     "code": "safety_gate",
                     "tool": tool_name,
                     "precondition": bad_port,
-                    "hint": "Call board_status() and pass a /dev/serial/by-id or /dev/serial/by-path path.",
+                    "hint": "Call board_status() and pass the port that it gives for your board.",
                 }
 
             want_mac = arguments.get("mac")
@@ -1825,7 +1845,7 @@ class EspMcpServer:
         # 3. Stable port identity gate.
         bad_port = _validate_port_path(port, allow_pty=False)
         if bad_port:
-            return gate(bad_port, "Call board_status() and pass a /dev/serial/by-id or /dev/serial/by-path path.")
+            return gate(bad_port, "Call board_status() and pass the port that it gives for your board.")
 
         # 4. Binary existence & RAM-image refusal gate.
         if not bin_path.is_file():
@@ -2133,7 +2153,7 @@ def main() -> None:
     ap.add_argument(
         "--port",
         default=None,
-        help="Optional default serial device path (prefer /dev/serial/by-id/... or /dev/serial/by-path/...)",
+        help="Optional default serial device path (prefer /dev/serial/by-id/... or /dev/serial/by-path/..., on macOS /dev/cu.*)",
     )
     ap.add_argument("--baud", type=int, default=115200)
     ap.add_argument("--timeout", type=float, default=3.0)

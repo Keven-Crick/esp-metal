@@ -8,7 +8,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "esp-metal"
-version = "0.2.0"
+version = "0.3.1"
 description = "Bare-metal ESP32 toolkit for coding agents: an MCP server that finds drivers and chip quirks, builds firmware and uses real boards"
 readme = "README.md"
 requires-python = ">=3.10"
